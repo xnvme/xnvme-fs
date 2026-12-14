@@ -57,15 +57,16 @@ foreach dir : [get_option('prefix') / get_option('libdir'), xnvme_dep.get_variab
 endforeach
 fs_rpath = ':'.join(fs_rpaths)
 
-# Without xnvme_buf_register_dmabuf(), xnvme_fs_register_dmabuf() returns -ENOTSUP
+# Without xnvme_buf_register_dmabuf() taking a struct xnvme_mem_info, xnvme_fs_register_dmabuf()
+# returns -ENOTSUP
 fs_dmabuf = cc.has_function(
   'xnvme_buf_register_dmabuf',
   prefix: '#include <libxnvme.h>',
   dependencies: xnvme_dep,
-)
+) and cc.has_header_symbol('libxnvme.h', 'XNVME_MEM_KIND_DEVICE', dependencies: xnvme_dep)
 fs_dmabuf = get_option('dmabuf').require(
   fs_dmabuf,
-  error_message: 'the xNVMe built against has no xnvme_buf_register_dmabuf()',
+  error_message: 'the xNVMe built against has no xnvme_buf_register_dmabuf() taking a struct xnvme_mem_info',
 ).allowed() and fs_dmabuf
 if fs_dmabuf
   add_project_arguments('-DXNVME_FS_DMABUF', language: ['c', 'cpp'])

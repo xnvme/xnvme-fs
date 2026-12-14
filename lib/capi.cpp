@@ -339,9 +339,9 @@ void xnvme_fs_dma_free(struct xnvme_fs_session *s, void *p) {
 	s->session->DmaMember().FreeDma(p);
 }
 
-int xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr) {
+int xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr, uint32_t kind) {
 	return Guard([&]() -> int {
-		s->session->DmaMember().RegisterDmabuf(fd, vaddr);
+		s->session->DmaMember().RegisterDmabuf(fd, vaddr, kind);
 		return 0;
 	});
 }

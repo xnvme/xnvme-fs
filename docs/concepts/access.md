@@ -124,10 +124,11 @@ every member that the HOMI server serves can transfer to and from that memory.
 
 A dma-buf is registered at a range of the process's virtual addresses that has
 the size of the dma-buf. The caller reserves the range, for example with an
-`mmap()` of `PROT_NONE`, and never accesses it. The registration requires that
-xnvme fs was built against an xNVMe that provides
-`xnvme_buf_register_dmabuf()`. The meson option `dmabuf` controls whether the
-build requires that function. In a build without the function, the
+`mmap()` of `PROT_NONE`, and never accesses it. The caller also says whether
+the dma-buf holds system memory or memory of a device. The registration
+requires that xnvme fs was built against an xNVMe whose
+`xnvme_buf_register_dmabuf()` takes a `struct xnvme_mem_info`. The meson
+option `dmabuf` controls whether the build requires that function. In a build without the function, the
 registration calls return `-ENOTSUP`.
 
 ## Waiting for commands

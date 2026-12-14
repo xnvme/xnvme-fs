@@ -410,9 +410,9 @@ main(int argc, char **argv)
 		// A descriptor that names no dma-buf: xNVMe returns -EINVAL for it, and a build without
 		// dma-bufs returns -ENOTSUP
 #ifdef XNVME_FS_DMABUF
-		CHECK(xnvme_fs_register_dmabuf(s, -1, dma) == -EINVAL);
+		CHECK(xnvme_fs_register_dmabuf(s, -1, dma, XNVME_FS_MEM_HOST) == -EINVAL);
 #else
-		CHECK(xnvme_fs_register_dmabuf(s, -1, dma) == -ENOTSUP);
+		CHECK(xnvme_fs_register_dmabuf(s, -1, dma, XNVME_FS_MEM_HOST) == -ENOTSUP);
 #endif
 		if (dma) {
 			xnvme_fs_dma_free(s, dma);
@@ -454,7 +454,7 @@ main(int argc, char **argv)
 			CHECK(xnvme_fs_open(s, "capi/direct", 0, &d) == 0 && d != NULL);
 		}
 		if (d && fd >= 0 && data && mapped != MAP_FAILED && reserved != MAP_FAILED) {
-			err = xnvme_fs_register_dmabuf(s, fd, reserved);
+			err = xnvme_fs_register_dmabuf(s, fd, reserved, XNVME_FS_MEM_HOST);
 			if (err && !getenv("XNVME_FS_DMABUF_REQUIRED")) {
 				printf("skipped: a direct read into a dma-buf, registering it: %s (%s)\n",
 				       strerror(-err), xnvme_fs_errmsg());

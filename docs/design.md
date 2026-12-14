@@ -481,9 +481,10 @@ buffer pool, serves those.
 
 The C API has three calls for memory other than the caller's.
 `xnvme_fs_dma_alloc()` returns DMA memory from HOMI's heap.
-`xnvme_fs_register_dmabuf()` registers another device's memory, given as a
-dma-buf. `xnvme_fs_submit_direct()` reads whole blocks of a file into either
-kind of memory without the CPU accessing the bytes. Every other read and
+`xnvme_fs_register_dmabuf()` registers memory given as a dma-buf, which holds
+another device's memory or system memory, and the caller says which.
+`xnvme_fs_submit_direct()` reads whole blocks of a file into memory from
+either call without the CPU accessing the bytes. Every other read and
 write goes through the DMA buffers of the thread's queue and the caller's
 host memory. DuckDB's own calls always use host buffers.
 
