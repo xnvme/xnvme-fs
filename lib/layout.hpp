@@ -141,11 +141,11 @@ public:
 	//! DMA memory from the HOMI serving the pool, which every member it serves can transfer to and from.
 	void *AllocDma(uint64_t nbytes);
 	void FreeDma(void *p);
-	//! Makes the dma-buf 'fd', another device's memory, transferable under the range of this process's addresses at
-	//! 'vaddr', the dma-buf's size, which the caller reserves and never touches; BeginReadDirect then takes addresses
-	//! in it. Registered once, it serves every member the same HOMI, or the same process, holds. Throws ENOTSUP where
-	//! the xNVMe built in cannot register dma-bufs.
-	void RegisterDmabuf(int fd, void *vaddr);
+	//! Makes the dma-buf 'fd', holding memory of the kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE, transferable under
+	//! the range of this process's addresses at 'vaddr', the dma-buf's size, which the caller reserves and never
+	//! touches; BeginReadDirect then takes addresses in it. Registered once, it serves every member the same HOMI, or
+	//! the same process, holds. Throws ENOTSUP where the xNVMe built in cannot register dma-bufs.
+	void RegisterDmabuf(int fd, void *vaddr, uint32_t kind);
 	void UnregisterDmabuf(void *vaddr);
 	//! Starts a transfer of whole blocks between the drive and 'dma', memory from AllocDma or of a registered dma-buf,
 	//! which must stay valid until the commands complete. The bytes do not pass through a slot, so the CPU neither

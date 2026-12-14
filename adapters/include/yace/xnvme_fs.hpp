@@ -662,21 +662,21 @@ class session {
 	dma_free(void *p);
 
 	/**
-	 * Registers the dma-buf 'fd', memory of another device such as a GPU, as a destination of
-	 * direct reads. The caller reserves a range of addresses of the dma-buf's size at 'vaddr',
-	 * with an mmap of PROT_NONE, and never reads or writes through it;
-	 * xnvme_fs_submit_direct() takes an address in that range for the corresponding byte of
-	 * the dma-buf. Returns -ENOTSUP where xnvme fs was built with an xNVMe that does not
-	 * register dma-bufs. The fd may be closed after the call; unregister before the exporter
-	 * frees the memory.
+	 * Registers the dma-buf 'fd', for example memory of a GPU, as a destination of direct
+	 * reads. The caller reserves a range of addresses of the dma-buf's size at 'vaddr', with an
+	 * mmap of PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct() takes
+	 * an address in that range for the corresponding byte of the dma-buf. Returns -ENOTSUP
+	 * where xnvme fs was built with an xNVMe that does not register dma-bufs. The fd may be
+	 * closed after the call; unregister before the exporter frees the memory.
 	 *
 	 * @param fd The dma-buf
 	 * @param vaddr The start of the range of addresses reserved for the dma-buf
+	 * @param kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE, what the dma-buf holds
 	 * @throws std::system_error xnvme_fs_register_dmabuf() returns: 0 on success, -ENOTSUP
 	 * where the xNVMe built in registers no dma-bufs, or another negative errno
 	 */
 	void
-	register_dmabuf(int fd, void *vaddr);
+	register_dmabuf(int fd, void *vaddr, uint32_t kind);
 
 	/**
 	 * Ends the registration that xnvme_fs_register_dmabuf() made under 'vaddr'
@@ -1003,9 +1003,9 @@ session::dma_free(void *p)
 }
 
 inline void
-session::register_dmabuf(int fd, void *vaddr)
+session::register_dmabuf(int fd, void *vaddr, uint32_t kind)
 {
-	auto ret = ::xnvme_fs_register_dmabuf(ptr_.get(), fd, vaddr);
+	auto ret = ::xnvme_fs_register_dmabuf(ptr_.get(), fd, vaddr, kind);
 	if (ret < 0) {
 		throw detail::failure(static_cast<int>(-ret), "xnvme_fs_register_dmabuf");
 	}

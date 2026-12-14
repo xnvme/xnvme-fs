@@ -39,6 +39,9 @@ struct xnvme_fs_req;
 #define XNVME_FS_KIND_FILE      1 ///< The name is a file
 #define XNVME_FS_KIND_DIRECTORY 2 ///< The name is a directory
 
+#define XNVME_FS_MEM_HOST   1 ///< xnvme_fs_register_dmabuf(): the dma-buf holds system memory
+#define XNVME_FS_MEM_DEVICE 2 ///< xnvme_fs_register_dmabuf(): the dma-buf holds a device's memory
+
 /**
  * A name in the pool: 'kind' is 0 where there is no such name. For a file that is open through the
  * session given to xnvme_fs_stat(), 'size' is the file's size in that session, as xnvme_fs_size()
@@ -431,16 +434,19 @@ xnvme_fs_dma_alloc(struct xnvme_fs_session *s, uint64_t nbytes);
 void
 xnvme_fs_dma_free(struct xnvme_fs_session *s, void *p);
 /**
- * Registers the dma-buf 'fd', memory of another device such as a GPU, as a destination of direct
- * reads. The caller reserves a range of addresses of the dma-buf's size at 'vaddr', with an mmap
- * of PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct() takes an address in
- * that range for the corresponding byte of the dma-buf. Returns -ENOTSUP where xnvme fs was built
- * with an xNVMe that does not register dma-bufs. The fd may be closed after the call; unregister
- * before the exporter frees the memory.
+ * Registers the dma-buf 'fd', for example memory of a GPU, as a destination of direct reads. The
+ * caller reserves a range of addresses of the dma-buf's size at 'vaddr', with an mmap of
+ * PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct() takes an address in
+ * that range for the corresponding byte of the dma-buf. 'kind' says what the dma-buf holds, since
+ * an exporter such as a DRM driver exports system memory and device memory alike; xNVMe returns
+ * -EINVAL where the exporter is known to export the other kind. Returns -ENOTSUP where xnvme fs
+ * was built with an xNVMe that does not register dma-bufs. The fd may be closed after the call;
+ * unregister before the exporter frees the memory.
  *
  * @param s The session
  * @param fd The dma-buf
  * @param vaddr The start of the range of addresses reserved for the dma-buf
+ * @param kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE
  *
  * @return 0 on success, -ENOTSUP where the xNVMe built in registers no dma-bufs, or another
  * negative errno
@@ -448,7 +454,7 @@ xnvme_fs_dma_free(struct xnvme_fs_session *s, void *p);
  * @errno
  */
 int
-xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr);
+xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr, uint32_t kind);
 /**
  * Ends the registration that xnvme_fs_register_dmabuf() made under 'vaddr'
  *

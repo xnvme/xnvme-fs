@@ -577,11 +577,14 @@ Frees `p`, memory that `xnvme_fs_dma_alloc()` returned for `s`.
 ### xnvme_fs_register_dmabuf()
 
 ```c
-int xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr);
+int xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr, uint32_t kind);
 ```
 
 Registers the dma-buf `fd` as a destination of `xnvme_fs_submit_direct()`. A
-dma-buf is memory of another device, such as a GPU. After the call, the
+dma-buf holds system memory or memory of a device, such as a GPU, and `kind`
+says which: `XNVME_FS_MEM_HOST` or `XNVME_FS_MEM_DEVICE`. xNVMe returns
+`-EINVAL` when the exporter of the dma-buf is known to export the other kind,
+as udmabuf exports system memory only. After the call, the
 address range that starts at `vaddr` and has the size of the dma-buf
 identifies the dma-buf as the argument `dma` of `xnvme_fs_submit_direct()`.
 The caller reserves that address range, for example with an `mmap()` of

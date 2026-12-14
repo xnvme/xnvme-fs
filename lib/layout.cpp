@@ -24,8 +24,10 @@
 
 extern "C" {
 #include <libxnvme.h>
+#include <libxnvme_fs.h>
 #include <linux/raid/md_p.h>
 #include <sys/prctl.h>
+#include <unistd.h>
 }
 
 namespace xnvme_fs {
@@ -285,7 +287,7 @@ public:
 	void BeginFlush(Completion *c = nullptr);
 	void *AllocDma(uint64_t nbytes);
 	void FreeDma(void *p);
-	void RegisterDmabuf(int fd, void *vaddr);
+	void RegisterDmabuf(int fd, void *vaddr, uint32_t kind);
 	void UnregisterDmabuf(void *vaddr);
 	void BeginReadDirect(void *dma, uint64_t nbytes, uint64_t offset, Completion *c = nullptr);
 	void BeginWriteDirect(const void *dma, uint64_t nbytes, uint64_t offset, Completion *c = nullptr);
@@ -963,15 +965,27 @@ void Drive::FreeDma(void *p) {
 	xnvme_buf_free(dev, p);
 }
 
-void Drive::RegisterDmabuf(int fd, void *vaddr) {
+void Drive::RegisterDmabuf(int fd, void *vaddr, uint32_t kind) {
 #ifdef XNVME_FS_DMABUF
-	int err = xnvme_buf_register_dmabuf(dev, fd, vaddr);
+	static_assert(XNVME_FS_MEM_HOST == XNVME_MEM_KIND_HOST && XNVME_FS_MEM_DEVICE == XNVME_MEM_KIND_DEVICE);
+	struct xnvme_mem_info mem = {};
+	// xNVMe registers the whole dma-buf, and the end of a dma-buf is its size
+	off_t size = fd < 0 ? -1 : lseek(fd, 0, SEEK_END);
+	if (size <= 0) {
+		Fail(EINVAL, "xnvme fs: cannot register %d with '%s', it is no dma-buf", fd, path.c_str());
+	}
+	mem.kind = kind;
+	mem.va = uint64_t(uintptr_t(vaddr));
+	mem.nbytes = uint64_t(size);
+	mem.dmabuf_fd = fd;
+	int err = xnvme_buf_register_dmabuf(dev, &mem);
 	if (err) {
 		Fail(-err, "xnvme fs: cannot register a dma-buf with '%s': %s", path.c_str(), strerror(-err));
 	}
 #else
 	(void)fd;
 	(void)vaddr;
+	(void)kind;
 	Fail(ENOTSUP, "xnvme fs: the xNVMe built in does not register dma-bufs");
 #endif
 }
@@ -1308,8 +1322,8 @@ void Member::FreeDma(void *p) {
 	drives[0]->FreeDma(p);
 }
 
-void Member::RegisterDmabuf(int fd, void *vaddr) {
-	drives[0]->RegisterDmabuf(fd, vaddr);
+void Member::RegisterDmabuf(int fd, void *vaddr, uint32_t kind) {
+	drives[0]->RegisterDmabuf(fd, vaddr, kind);
 }
 
 void Member::UnregisterDmabuf(void *vaddr) {
