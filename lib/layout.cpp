@@ -472,13 +472,32 @@ static void Completed(struct xnvme_cmd_ctx *ctx, void *arg) {
 	}
 }
 
+//! Hands each command that completed on 'queue' to Completed. Returns 0, also where xnvme_queue_reap() asks to be
+//! called again, or the negative errno of a failed queue.
+static int Reap(struct xnvme_queue *queue) {
+	struct xnvme_cmd_ctx *done[QUEUE_DEPTH];
+	uint32_t n = 0;
+	int err = xnvme_queue_reap(queue, done, QUEUE_DEPTH, &n);
+	for (uint32_t i = 0; i < n; i++) {
+		Completed(done[i], xnvme_cmd_ctx_get_data(done[i]));
+	}
+	return err == -EINTR || err == -EAGAIN || err == -EBUSY ? 0 : err;
+}
+
+//! Waits until nothing is in flight on 'queue', ignoring a failed queue, before the queue is torn down or after a
+//! submission threw
+static void ReapAll(struct xnvme_queue *queue) {
+	while (xnvme_queue_get_outstanding(queue) && Reap(queue) == 0) {
+	}
+}
+
 //! Takes a free slot, polling the queue until one is free; with 'buffer', a slot with its DMA memory. Where the
 //! allocation of a slot's memory fails, the slots without memory are removed from the free slots, and the queue
 //! continues with the slots that have memory.
 static uint32_t TakeSlot(Drive::ThreadQueue &q, bool buffer = true) {
 	for (;;) {
 		while (q.free_slots.empty()) {
-			if (xnvme_queue_poke(q.queue, 0) < 0) {
+			if (Reap(q.queue) < 0) {
 				Fail(EIO, "xnvme fs: polling a queue failed");
 			}
 		}
@@ -556,7 +575,7 @@ static void Drain(Drive::ThreadQueue &q, int cls) {
 	    cls,
 	    [](void *arg) {
 		    auto queue = static_cast<xnvme_queue *>(arg);
-		    if (xnvme_queue_poke(queue, 0) < 0) {
+		    if (Reap(queue) < 0) {
 			    Fail(EIO, "xnvme fs: polling a queue failed");
 		    }
 		    return xnvme_queue_get_outstanding(queue) == 0;
@@ -571,7 +590,7 @@ static void Issue(Drive::ThreadQueue &q, F issue) {
 	try {
 		issue();
 	} catch (...) {
-		xnvme_queue_drain(q.queue);
+		ReapAll(q.queue);
 		throw;
 	}
 }
@@ -583,7 +602,7 @@ static void Submit(Drive::ThreadQueue &q, uint32_t slot, uint8_t opc, uint32_t n
                    uint64_t offset, uint64_t nbytes, void *data = nullptr) {
 	offset += q.base;
 	auto ctx = xnvme_queue_get_cmd_ctx(q.queue);
-	xnvme_cmd_ctx_set_cb(ctx, Completed, &q.pending[slot]);
+	xnvme_cmd_ctx_set_data(ctx, &q.pending[slot]);
 	if (q.pending[slot].completion) {
 		q.pending[slot].completion->outstanding++;
 	}
@@ -834,7 +853,7 @@ void Drive::Release(ThreadQueue *q) {
 	std::lock_guard<std::mutex> guard(queues_lock);
 	queues.erase(std::find(queues.begin(), queues.end(), q));
 	// A command still in flight would complete into a freed slot, and its request would never complete
-	xnvme_queue_drain(q->queue);
+	ReapAll(q->queue);
 	xnvme_queue_term(q->queue);
 	q->FreeSlots();
 	delete q;
@@ -859,7 +878,7 @@ Drive::ThreadQueue &Drive::Queue() {
 			     (unsigned long long)(QUEUE_SLOTS_FIRST * chunk), path.c_str());
 		}
 	}
-	int err = xnvme_queue_init(dev, QUEUE_DEPTH, 0, &q->queue);
+	int err = xnvme_queue_init(dev, QUEUE_DEPTH, XNVME_QUEUE_REAP, &q->queue);
 	if (err) {
 		q->FreeSlots();
 		size_t held;
@@ -1037,7 +1056,7 @@ void Drive::BeginFlush(Completion *c) {
 
 void Drive::Poke() {
 	auto &q = Queue();
-	if (xnvme_queue_poke(q.queue, 0) < 0) {
+	if (Reap(q.queue) < 0) {
 		Fail(EIO, "xnvme fs: polling a queue on '%s' failed", path.c_str());
 	}
 }
