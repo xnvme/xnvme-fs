@@ -15,9 +15,9 @@ its submodules:
 
     git submodule update --init adapters/duckdb adapters/extension-ci-tools adapters/third_party/rocksdb
 
-The commands also need a checkout of github.com/safl/xnvme at the commit that
-`XNVME_REF` in `.github/workflows/verify-emulated.yml` pins. `XNVME_FS_XNVME`
-names that checkout when it is not at `~/git/xnvme`.
+The commands also need a checkout of the branch `wip` of github.com/safl/xnvme,
+which `XNVME_REF` in `.github/workflows/verify-emulated.yml` names.
+`XNVME_FS_XNVME` names that checkout when it is not at `~/git/xnvme`.
 
 ## What you need
 

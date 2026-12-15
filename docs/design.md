@@ -43,7 +43,7 @@ xnvme fs demonstrates the AiSIO architecture. In AiSIO, several independent
 processes share NVMe controllers. One process owns each controller, and every
 process submits commands on I/O queues of its own.
 
-xnvme fs builds against a commit of the branch `wip` of safl/xnvme, whose
+xnvme fs builds against the branch `wip` of safl/xnvme, whose
 uPCIe backend has that control plane. `xnvme homi serve BDF --be upcie --homi-id N` owns a
 controller: the device, its DMA memory and its admin queue. The HOMI server
 serves clients on `/tmp/xnvme-homi-N.sock`. A client opens the same device
