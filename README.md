@@ -41,11 +41,11 @@ prints lists `xnvme fs`.
 xnvme fs is a meson project in C and C++17, for Linux. The build finds xNVMe
 by pkg-config and takes uFuse v0.4 as a meson wrap.
 
-xnvme fs needs xNVMe at the commit that `XNVME_REF` in
-`.github/workflows/verify-emulated.yml` pins, a commit of the branch `wip` of
-github.com/safl/xnvme. No release of xNVMe has that commit yet. libxnvme-fs
-does not compile against an xNVMe without its spec headers, its command preps
-and `xnvme_buf_register_dmabuf()`.
+xnvme fs needs xNVMe from the branch `wip` of github.com/safl/xnvme, which
+`XNVME_REF` in `.github/workflows/verify-emulated.yml` names. No release of
+xNVMe has what xnvme fs needs yet. libxnvme-fs does not compile against an
+xNVMe without its spec headers, its command preps and
+`xnvme_buf_register_dmabuf()` taking a `struct xnvme_mem_info`.
 
 With xNVMe installed in `$PREFIX`:
 
