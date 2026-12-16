@@ -663,15 +663,18 @@ class session {
 
 	/**
 	 * Registers the dma-buf 'fd', for example memory of a GPU, as a destination of direct
-	 * reads. The caller reserves a range of addresses of the dma-buf's size at 'vaddr', with an
-	 * mmap of PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct() takes
-	 * an address in that range for the corresponding byte of the dma-buf. Returns -ENOTSUP
-	 * where xnvme fs was built with an xNVMe that does not register dma-bufs. The fd may be
-	 * closed after the call; unregister before the exporter frees the memory.
+	 * reads. The caller reserves a range of addresses of the dma-buf's size at 'vaddr', with
+	 * an mmap of PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct()
+	 * takes an address in that range for the corresponding byte of the dma-buf. 'kind' says
+	 * what the dma-buf holds, since an exporter such as a DRM driver exports system memory and
+	 * device memory alike; xNVMe returns -EINVAL where the exporter is known to export the
+	 * other kind. Returns -ENOTSUP where xnvme fs was built with an xNVMe that does not
+	 * register dma-bufs. The fd may be closed after the call; unregister before the exporter
+	 * frees the memory.
 	 *
 	 * @param fd The dma-buf
 	 * @param vaddr The start of the range of addresses reserved for the dma-buf
-	 * @param kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE, what the dma-buf holds
+	 * @param kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE
 	 * @throws std::system_error xnvme_fs_register_dmabuf() returns: 0 on success, -ENOTSUP
 	 * where the xNVMe built in registers no dma-bufs, or another negative errno
 	 */
