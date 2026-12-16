@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # The documentation as HTML in _build/html, with Sphinx in a virtualenv of its own in .venv. check-api.sh first fails
-# where api.md does not name a declaration of libxnvme_fs.h.
+# where api.md does not name a declaration of libxnvme_usfs.h.
 
 VENV := .venv
 

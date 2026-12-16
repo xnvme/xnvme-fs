@@ -6,10 +6,10 @@
 // A member's byte-addressed reads and writes against an in-memory copy: unaligned ranges, ranges larger than one
 // command, concurrent writes of neighbouring records that share blocks, writes of a thread that exits before they
 // complete, and a read past the namespace's end failing with the device's status, or through a block device having
-// moved no bytes. The controller's first 64 MiB are overwritten. Under a kernel backend (XNVME_FS_BACKEND) the member
+// moved no bytes. The controller's first 64 MiB are overwritten. Under a kernel backend (XNVME_USFS_BACKEND) the member
 // is a namespace's device and HOMI_ID is ignored.
 //
-//   xnvme-test-fs-member 0000:01:00.0 HOMI_ID
+//   xnvme-test-usfs-member 0000:01:00.0 HOMI_ID
 
 #include "error.hpp"
 #include "layout.hpp"
@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-using namespace xnvme_fs;
+using namespace xnvme_usfs;
 
 static constexpr uint64_t SIZE = 64ULL << 20;
 
@@ -31,7 +31,7 @@ static int Check(const std::vector<uint8_t> &want, Member &m, const char *what) 
 	m.Read(got.data(), got.size(), 0);
 	for (size_t i = 0; i < want.size(); i++) {
 		if (got[i] != want[i]) {
-			fprintf(stderr, "xnvme-test-fs-member: %s: byte %zu is %u, want %u\n", what, i, got[i], want[i]);
+			fprintf(stderr, "xnvme-test-usfs-member: %s: byte %zu is %u, want %u\n", what, i, got[i], want[i]);
 			return 1;
 		}
 	}
@@ -40,7 +40,7 @@ static int Check(const std::vector<uint8_t> &want, Member &m, const char *what) 
 
 int main(int argc, char **argv) {
 	if (argc != 3) {
-		fprintf(stderr, "usage: xnvme-test-fs-member BDF HOMI_ID\n");
+		fprintf(stderr, "usage: xnvme-test-usfs-member BDF HOMI_ID\n");
 		return 64;
 	}
 	Access access;
@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
 				for (uint64_t i = 0; i < rlen; i++) {
 					if (got[i] != want[roff + i]) {
 						fprintf(stderr,
-						        "xnvme-test-fs-member: read of %llu bytes at %llu differs first at byte %llu: %u, want %u\n",
+						        "xnvme-test-usfs-member: read of %llu bytes at %llu differs first at byte %llu: %u, want %u\n",
 						        (unsigned long long)rlen, (unsigned long long)roff, (unsigned long long)(roff + i),
 						        got[i], want[roff + i]);
 						return 1;
@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
 		Completion exited;
 		std::thread([&]() { m.BeginWrite(tail.data(), tail.size(), 0, &exited); }).join();
 		if (exited.outstanding || exited.status) {
-			fprintf(stderr, "xnvme-test-fs-member: %llu writes of an exited thread outstanding, status %d\n",
+			fprintf(stderr, "xnvme-test-usfs-member: %llu writes of an exited thread outstanding, status %d\n",
 			        (unsigned long long)exited.outstanding, exited.status);
 			return 1;
 		}
@@ -134,13 +134,13 @@ int main(int argc, char **argv) {
 		// The controller refuses it with an NVMe status; a block device moves no bytes
 		if (c.status != EIO ||
 		    (c.why.find("NVMe status") == std::string::npos && c.why.find("transferred 0 of") == std::string::npos)) {
-			fprintf(stderr, "xnvme-test-fs-member: a read past the end gave status %d, '%s'\n", c.status, c.why.c_str());
+			fprintf(stderr, "xnvme-test-usfs-member: a read past the end gave status %d, '%s'\n", c.status, c.why.c_str());
 			return 1;
 		}
 	} catch (Error &err) {
-		fprintf(stderr, "xnvme-test-fs-member: %s\n", err.what());
+		fprintf(stderr, "xnvme-test-usfs-member: %s\n", err.what());
 		return 1;
 	}
-	printf("xnvme-test-fs-member: ok\n");
+	printf("xnvme-test-usfs-member: ok\n");
 	return 0;
 }

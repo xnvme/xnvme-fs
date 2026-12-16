@@ -1,28 +1,28 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 """
-xnvme_fs_build: build xNVMe, xnvme fs and the adapters, on the host
+xnvme_usfs_build: build xNVMe, xnvme usfs and the adapters, on the host
 ===================================================================
 
-Copies three trees from this machine to xnvme_fs.tree on the host, as they are checked out, untracked files
-included: xNVMe from the checkout xnvme_fs.source.xnvme names, and xnvme fs and its adapters from
-xnvme_fs.source.adapters, by default the checkout this script is in, with its DuckDB, extension-ci-tools and RocksDB
+Copies three trees from this machine to xnvme_usfs.tree on the host, as they are checked out, untracked files
+included: xNVMe from the checkout xnvme_usfs.source.xnvme names, and xnvme usfs and its adapters from
+xnvme_usfs.source.adapters, by default the checkout this script is in, with its DuckDB, extension-ci-tools and RocksDB
 submodules. It records each checkout's commit, how many tracked files differ from it and a checksum of that
 difference in artifacts/build.txt, and the two commits in COMMIT in the tree, which every part copies to its
 artifacts.
 
 On the host it builds xNVMe and installs it into the tree's prefix, which brings 'xnvme' and 'xnvme homi', then
-builds xnvme fs against that xNVMe and installs it into the same prefix, which brings libxnvme-fs and xnvme-fs,
-the extension that 'xnvme fs' runs. It then makes xnvme_fs.build.targets in the adapters' tree against that prefix: by
-default DuckDB with the xnvme_fs extension, db_bench with the plugin, and db_bench as RocksDB's source builds it,
+builds xnvme usfs against that xNVMe and installs it into the same prefix, which brings libxnvme-usfs and xnvme-usfs,
+the extension that 'xnvme usfs' runs. It then makes xnvme_usfs.build.targets in the adapters' tree against that prefix: by
+default DuckDB with the xnvme_usfs extension, db_bench with the plugin, and db_bench as RocksDB's source builds it,
 with no plugin. RocksDB needs gflags; a host without it gets gflags v2.2.2 built into the tree, as a static library.
-With xnvme_fs.lab.duckdb_url it also fetches DuckDB's official CLI to stock/duckdb in the tree, as DuckDB ships it,
+With xnvme_usfs.lab.duckdb_url it also fetches DuckDB's official CLI to stock/duckdb in the tree, as DuckDB ships it,
 and records its sha256 and version. The stock programs are what the runs on XFS measure, so the step fails when the
-stock db_bench links libxnvme-fs.
+stock db_bench links libxnvme-usfs.
 
 A tree the host already holds from the same commits, differences and targets is kept, and nothing is built. The
-builds use no ccache unless xnvme_fs.build.ccache names its directory: ccache's default is in the home directory,
-which on a lab host is its network root. xnvme_fs.build.xnvme_options adds meson options to xNVMe's build, such as
+builds use no ccache unless xnvme_usfs.build.ccache names its directory: ccache's default is in the home directory,
+which on a lab host is its network root. xnvme_usfs.build.xnvme_options adds meson options to xNVMe's build, such as
 disabling a library this machine has and the machine that runs the build does not; they are part of the build's
 record, so a tree built without them is rebuilt.
 
@@ -36,7 +36,7 @@ import tempfile
 from pathlib import Path
 
 # What each build needs: the checkout it comes from, the directory in it, and what stays behind. The subprojects
-# of xNVMe and of xnvme fs are fetched on the host at the revisions their wraps pin
+# of xNVMe and of xnvme usfs are fetched on the host at the revisions their wraps pin
 TREES = {
     "xnvme": ("xnvme", ".", ["./builddir", "./.git", "./subprojects/upcie", "./subprojects/spdk"]),
     "fs": ("adapters", ".", ["./builddir", "./.git", "./subprojects/ufuse", "./adapters", "./cijoe"]),
@@ -57,27 +57,27 @@ MESON = {
 
 
 def paths(cijoe):
-    """Where the build is on the host: the tree, the install prefix of xNVMe and xnvme fs in it, and the adapters' tree, which the
+    """Where the build is on the host: the tree, the install prefix of xNVMe and xnvme usfs in it, and the adapters' tree, which the
     parts run from"""
-    tree = str(cijoe.getconf("xnvme_fs.tree", "") or "/dev/shm/xnvme-fs-lab")
+    tree = str(cijoe.getconf("xnvme_usfs.tree", "") or "/dev/shm/xnvme-usfs-lab")
     return {"tree": tree, "prefix": f"{tree}/prefix", "adapters": f"{tree}/adapters"}
 
 
 def built(cijoe):
-    """0 where the host holds a tree that xnvme_fs_build finished, else an errno. cijoe runs the steps after one
+    """0 where the host holds a tree that xnvme_usfs_build finished, else an errno. cijoe runs the steps after one
     that failed, so a step that wipes, stripes or formats the drives, or measures on them, asks this first. BUILD
     is written last, and main() removes it when the step fails"""
     tree = paths(cijoe)["tree"]
     err, _ = cijoe.run(f"test -s {tree}/BUILD && test -s {tree}/build.txt")
     if err:
-        log.error(f"{tree} holds no finished build: xnvme_fs_build failed, or did not run")
+        log.error(f"{tree} holds no finished build: xnvme_usfs_build failed, or did not run")
         return errno.ENOENT
     return 0
 
 
 def source(cijoe, name):
-    """The checkout xnvme_fs.source.NAME names; for the adapters, by default, the one this script is in"""
-    repo = str(cijoe.getconf(f"xnvme_fs.source.{name}", "") or "")
+    """The checkout xnvme_usfs.source.NAME names; for the adapters, by default, the one this script is in"""
+    repo = str(cijoe.getconf(f"xnvme_usfs.source.{name}", "") or "")
     if repo:
         return Path(repo).expanduser()
     return Path(__file__).resolve().parents[2] if name == "adapters" else None
@@ -88,15 +88,15 @@ def failed(logfile):
     return f"{{ grep -E 'error|Error|ERROR' -A3 {logfile} | head -40; exit 1; }}"
 
 
-def install_xnvme_fs(cijoe, p, xnvme, fs, env):
-    """Builds, on the host, xNVMe from the source tree xnvme and then xnvme fs from the source tree fs, and
+def install_xnvme_usfs(cijoe, p, xnvme, fs, env):
+    """Builds, on the host, xNVMe from the source tree xnvme and then xnvme usfs from the source tree fs, and
     installs both into the prefix: 'xnvme' and its program xnvme-homi from the first, and from the second
-    libxnvme-fs with its pkg-config file and xnvme-fs, in the directory xNVMe's front-end runs its programs
-    from. env is exported to the builds. xnvme fs finds xNVMe by pkg-config in the prefix, so a build of xNVMe
-    that fails stops before xnvme fs is configured. Returns the error"""
+    libxnvme-usfs with its pkg-config file and xnvme-usfs, in the directory xNVMe's front-end runs its programs
+    from. env is exported to the builds. xnvme usfs finds xNVMe by pkg-config in the prefix, so a build of xNVMe
+    that fails stops before xnvme usfs is configured. Returns the error"""
     tree, prefix = p["tree"], p["prefix"]
     options = dict(MESON)
-    options["xnvme"] += " " + str(cijoe.getconf("xnvme_fs.build.xnvme_options", "") or "").strip()
+    options["xnvme"] += " " + str(cijoe.getconf("xnvme_usfs.build.xnvme_options", "") or "").strip()
     # xNVMe installs its bash completion to the completionsdir of the host's bash-completion.pc, outside the
     # prefix; a bash-completion.pc first on the path keeps it in the prefix
     stub, completions = f"{tree}/pkgconfig-stub", f"{prefix}/share/bash-completion/completions"
@@ -110,8 +110,8 @@ def install_xnvme_fs(cijoe, p, xnvme, fs, env):
         ("xnvme", xnvme, f"{env} PKG_CONFIG_PATH={stub}",
          f"test -x {prefix}/bin/xnvme && test -n \"$(find {prefix} -name xnvme.pc)\" && test -f {completions}/xnvme"),
         ("fs", fs, f"{env} PKG_CONFIG_PATH=$(dirname $(find {prefix} -name xnvme.pc))",
-         f"test -x \"$({prefix}/bin/xnvme --exec-path)/xnvme-fs\" && {prefix}/bin/xnvme fs --help > /dev/null"
-         f" && PKG_CONFIG_PATH=$(dirname $(find {prefix} -name xnvme-fs.pc)) pkg-config --exists xnvme-fs"),
+         f"test -x \"$({prefix}/bin/xnvme --exec-path)/xnvme-usfs\" && {prefix}/bin/xnvme usfs --help > /dev/null"
+         f" && PKG_CONFIG_PATH=$(dirname $(find {prefix} -name xnvme-usfs.pc)) pkg-config --exists xnvme-usfs"),
     ):
         build, logfile = f"{tree}/build-{name}", f"{tree}/build-{name}.log"
         err, _ = cijoe.run(
@@ -126,12 +126,12 @@ def install_xnvme_fs(cijoe, p, xnvme, fs, env):
 
 
 def main(args, cijoe):
-    # With xnvme_fs.lab.marker, only when the marker names xnvme fs: cijoe runs a step after one that failed
-    marker = cijoe.getconf("xnvme_fs.lab.marker", "")
+    # With xnvme_usfs.lab.marker, only when the marker names xnvme usfs: cijoe runs a step after one that failed
+    marker = cijoe.getconf("xnvme_usfs.lab.marker", "")
     if marker:
-        err, _ = cijoe.run(f"grep -q '^xnvme-fs:' {marker}")
+        err, _ = cijoe.run(f"grep -q '^xnvme-usfs:' {marker}")
         if err:
-            log.error(f"{marker} is not xnvme fs's; the host was not taken")
+            log.error(f"{marker} is not xnvme usfs's; the host was not taken")
             return errno.EBUSY
     err = build(cijoe)
     if err:
@@ -145,8 +145,8 @@ def build(cijoe):
     error"""
     p = paths(cijoe)
     tree, prefix, adapters = p["tree"], p["prefix"], p["adapters"]
-    targets = str(cijoe.getconf("xnvme_fs.build.targets", "") or TARGETS)
-    url = str(cijoe.getconf("xnvme_fs.lab.duckdb_url", "") or "").strip()
+    targets = str(cijoe.getconf("xnvme_usfs.build.targets", "") or TARGETS)
+    url = str(cijoe.getconf("xnvme_usfs.lab.duckdb_url", "") or "").strip()
     artifacts = Path(cijoe.output_path) / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
 
@@ -155,7 +155,7 @@ def build(cijoe):
         repo = source(cijoe, name)
         needed = SUBMODULES if name == "adapters" else []
         if repo is None or not (repo / ".git").exists() or not all((repo / s / ".git").exists() for s in needed):
-            log.error(f"xnvme_fs.source.{name}({repo}) is not a git checkout, or lacks one of {needed}:"
+            log.error(f"xnvme_usfs.source.{name}({repo}) is not a git checkout, or lacks one of {needed}:"
                       f" git submodule update --init {' '.join(needed)}")
             return errno.ENOENT
         err, state = cijoe.run_local(
@@ -184,7 +184,7 @@ def build(cijoe):
             tag, since, _ = described[sub].rsplit("-", 2)
             duckdb = f"OVERRIDE_GIT_DESCRIBE={tag if since == '0' else described[sub]} DUCKDB_COMMIT={commit}"
     record.append(f"targets: {targets}")
-    xnvme_options = str(cijoe.getconf("xnvme_fs.build.xnvme_options", "") or "").strip()
+    xnvme_options = str(cijoe.getconf("xnvme_usfs.build.xnvme_options", "") or "").strip()
     if xnvme_options:
         record.append(f"xnvme options: {xnvme_options}")
     if url:
@@ -218,11 +218,11 @@ def build(cijoe):
                 return err
 
     # meson takes ccache when it finds it, and DuckDB and RocksDB when the launchers name it
-    ccache = str(cijoe.getconf("xnvme_fs.build.ccache", "") or "")
+    ccache = str(cijoe.getconf("xnvme_usfs.build.ccache", "") or "")
     cc = (f"CCACHE_DIR={ccache} CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache" if ccache
           else "CCACHE_DISABLE=1")
-    pc = f"PKG_CONFIG_PATH=$(dirname $(find {prefix} -name xnvme-fs.pc))"
-    err = install_xnvme_fs(cijoe, p, f"{tree}/src/xnvme", f"{tree}/src/fs", cc)
+    pc = f"PKG_CONFIG_PATH=$(dirname $(find {prefix} -name xnvme-usfs.pc))"
+    err = install_xnvme_usfs(cijoe, p, f"{tree}/src/xnvme", f"{tree}/src/fs", cc)
     if err:
         return err
 
@@ -257,7 +257,7 @@ def build(cijoe):
             log.error(f"make {target} failed")
             return err
 
-    checks = [f"echo libxnvme-fs: $({pc} pkg-config --modversion xnvme-fs)"]
+    checks = [f"echo libxnvme-usfs: $({pc} pkg-config --modversion xnvme-usfs)"]
     if "release" in targets:
         checks.append(
             f"{adapters}/build/release/duckdb -version && {adapters}/build/release/duckdb -init /dev/null -noheader"
@@ -265,7 +265,7 @@ def build(cijoe):
             f" WHERE install_mode = 'STATICALLY_LINKED'\""
         )
     if "rocksdb-stock" in targets:
-        # Stock: nothing of xnvme fs is linked in
+        # Stock: nothing of xnvme usfs is linked in
         checks.append(
             f"! ldd {adapters}/build/rocksdb-stock/db_bench | grep xnvme"
             f" && echo \"db_bench-stock: no libxnvme among $(ldd {adapters}/build/rocksdb-stock/db_bench | wc -l)"

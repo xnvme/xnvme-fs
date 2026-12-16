@@ -3,8 +3,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// xnvme-fs: formats a pool, and serves its metadata to the engines' adapters on a Unix socket; 'xnvme fs' runs it.
-// Called as mkfs.xnvme-fs or mount.xnvme-fs, it takes the command lines mkfs(8) and mount(8) pass their helpers.
+// xnvme-usfs: formats a pool, and serves its metadata to the engines' adapters on a Unix socket; 'xnvme usfs' runs it.
+// Called as mkfs.xnvme-usfs or mount.xnvme-usfs, it takes the command lines mkfs(8) and mount(8) pass their helpers.
 
 #include "server.hpp"
 
@@ -26,9 +26,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-using namespace xnvme_fs;
+using namespace xnvme_usfs;
 
-extern "C" int xnvme_fs_cp_main(int argc, char **argv);
+extern "C" int xnvme_usfs_cp_main(int argc, char **argv);
 
 static volatile sig_atomic_t stopping = 0;
 
@@ -46,7 +46,7 @@ struct Args {
 	bool overwrite = false;
 	bool trace = false;
 	std::string view;
-	//! Serve returns when the view is unmounted. ParseMount sets it, for the daemon that mount.xnvme-fs starts.
+	//! Serve returns when the view is unmounted. ParseMount sets it, for the daemon that mount.xnvme-usfs starts.
 	bool stop_with_view = false;
 };
 
@@ -54,18 +54,18 @@ struct Args {
 //! and 64.
 [[noreturn]] static void Usage(bool asked = false) {
 	fprintf(asked ? stdout : stderr,
-	        "usage: xnvme fs mkfs  --pool NAME --member MEMBER... ACCESS [--extent-size BYTES] [--overwrite]\n"
-	        "       xnvme fs serve --pool NAME --member MEMBER... ACCESS [--socket PATH] [--view DIR] [--trace]\n"
-	        "       xnvme fs info  --pool NAME --member MEMBER... ACCESS\n"
-	        "       xnvme fs cp POOL in LOCAL NAME | xnvme fs cp POOL out NAME LOCAL\n"
-	        "       mkfs.xnvme-fs [-L NAME] [-E EXTENT_SIZE] [-f] [-H N] MEMBER...\n"
-	        "       mount.xnvme-fs MEMBER DIR [-o homi=N,socket=PATH,trace]\n"
+	        "usage: xnvme usfs mkfs  --pool NAME --member MEMBER... ACCESS [--extent-size BYTES] [--overwrite]\n"
+	        "       xnvme usfs serve --pool NAME --member MEMBER... ACCESS [--socket PATH] [--view DIR] [--trace]\n"
+	        "       xnvme usfs info  --pool NAME --member MEMBER... ACCESS\n"
+	        "       xnvme usfs cp POOL in LOCAL NAME | xnvme usfs cp POOL out NAME LOCAL\n"
+	        "       mkfs.xnvme-usfs [-L NAME] [-E EXTENT_SIZE] [-f] [-H N] MEMBER...\n"
+	        "       mount.xnvme-usfs MEMBER DIR [-o homi=N,socket=PATH,trace]\n"
 	        "members are controllers held by 'homi serve' under the HOMI id N, or partition K of a controller's\n"
 	        "GPT as BDF/pK, of type a04faa88-135a-4457-b8f6-db8bbaf344b8; sizes take a K, M, G or T suffix; the\n"
-	        "socket defaults to /run/xnvme-fs/NAME.sock; the HOMI id to XNVME_FS_HOMI_ID. ACCESS is --homi-id N, or\n"
+	        "socket defaults to /run/xnvme-usfs/NAME.sock; the HOMI id to XNVME_USFS_HOMI_ID. ACCESS is --homi-id N, or\n"
 	        "--backend io_uring, io_uring_direct or io_uring_cmd with members a namespace's block device, or its\n"
 	        "character device for io_uring_cmd, through the kernel's nvme driver; the backend defaults to\n"
-	        "XNVME_FS_BACKEND, else upcie\n");
+	        "XNVME_USFS_BACKEND, else upcie\n");
 	exit(asked ? 0 : 64);
 }
 
@@ -100,21 +100,21 @@ static uint64_t ParseSize(const char *s) {
 }
 
 static uint32_t DefaultHomiId() {
-	auto env = getenv("XNVME_FS_HOMI_ID");
+	auto env = getenv("XNVME_USFS_HOMI_ID");
 	return env && *env ? uint32_t(strtoul(env, nullptr, 10)) : 0;
 }
 
 static void DefaultSocket(Args &a) {
 	if (a.socket.empty()) {
-		a.socket = "/run/xnvme-fs/" + a.pool + ".sock";
+		a.socket = "/run/xnvme-usfs/" + a.pool + ".sock";
 	}
 }
 
-//! mkfs.xnvme-fs [-L NAME] [-E EXTENT_SIZE] [-f] [-H N] MEMBER...
+//! mkfs.xnvme-usfs [-L NAME] [-E EXTENT_SIZE] [-f] [-H N] MEMBER...
 static Args ParseMkfs(int argc, char **argv) {
 	Args a;
 	a.command = "mkfs";
-	a.pool = "xnvme-fs";
+	a.pool = "xnvme-usfs";
 	a.access.homi_id = DefaultHomiId();
 	for (int i = 1; i < argc; i++) {
 		std::string opt = argv[i];
@@ -141,7 +141,7 @@ static Args ParseMkfs(int argc, char **argv) {
 	return a;
 }
 
-//! mount.xnvme-fs MEMBER DIR [-sfnv] [-o OPTIONS]: the pool and its other members come from MEMBER's superblock.
+//! mount.xnvme-usfs MEMBER DIR [-sfnv] [-o OPTIONS]: the pool and its other members come from MEMBER's superblock.
 static Args ParseMount(int argc, char **argv) {
 	Args a;
 	a.command = "mount";
@@ -189,10 +189,10 @@ static Args ParseMount(int argc, char **argv) {
 static Args Parse(int argc, char **argv) {
 	auto slash = strrchr(argv[0], '/');
 	std::string self = slash ? slash + 1 : argv[0];
-	if (self == "mkfs.xnvme-fs") {
+	if (self == "mkfs.xnvme-usfs") {
 		return ParseMkfs(argc, argv);
 	}
-	if (self == "mount.xnvme-fs") {
+	if (self == "mount.xnvme-usfs") {
 		return ParseMount(argc, argv);
 	}
 	if (argc < 2) {
@@ -248,7 +248,7 @@ static std::vector<int> LockMembers(const std::vector<std::string> &members) {
 	for (auto &m : members) {
 		for (auto &d : MemberDrives(m)) {
 			if (std::find(drives.begin(), drives.end(), d) != drives.end()) {
-				Fail(EINVAL, "xnvme fs: '%s' is named twice", d.c_str());
+				Fail(EINVAL, "xnvme usfs: '%s' is named twice", d.c_str());
 			}
 			drives.push_back(d);
 		}
@@ -257,14 +257,14 @@ static std::vector<int> LockMembers(const std::vector<std::string> &members) {
 	for (auto &m : drives) {
 		auto name = m;
 		std::replace(name.begin(), name.end(), '/', '-');
-		auto path = "/run/lock/xnvme-fs-" + name + ".lock";
+		auto path = "/run/lock/xnvme-usfs-" + name + ".lock";
 		int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
 		if (fd < 0) {
-			Fail(errno, "xnvme fs: cannot open the lock '%s': %s", path.c_str(), strerror(errno));
+			Fail(errno, "xnvme usfs: cannot open the lock '%s': %s", path.c_str(), strerror(errno));
 		}
 		if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
 			close(fd);
-			Fail(EBUSY, "xnvme fs: '%s' is in use by another 'xnvme fs serve'", m.c_str());
+			Fail(EBUSY, "xnvme usfs: '%s' is in use by another 'xnvme usfs serve'", m.c_str());
 		}
 		fds.push_back(fd);
 	}
@@ -276,7 +276,7 @@ static int Listen(const std::string &path) {
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
 	if (path.size() >= sizeof(addr.sun_path)) {
-		Fail(ENAMETOOLONG, "xnvme fs: socket path '%s' is too long", path.c_str());
+		Fail(ENAMETOOLONG, "xnvme usfs: socket path '%s' is too long", path.c_str());
 	}
 	memcpy(addr.sun_path, path.data(), path.size());
 	auto slash = path.rfind('/');
@@ -285,19 +285,19 @@ static int Listen(const std::string &path) {
 	}
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) {
-		Fail(errno, "xnvme fs: cannot create a socket: %s", strerror(errno));
+		Fail(errno, "xnvme usfs: cannot create a socket: %s", strerror(errno));
 	}
 	// A socket that accepts a connection has a server. Any other socket at the path was left by a server that exited
 	// without removing it, and is replaced.
 	if (connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0) {
 		close(fd);
-		Fail(EADDRINUSE, "xnvme fs: '%s' is already served", path.c_str());
+		Fail(EADDRINUSE, "xnvme usfs: '%s' is already served", path.c_str());
 	}
 	unlink(path.c_str());
 	if (bind(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0 || listen(fd, 64) != 0) {
 		int saved = errno;
 		close(fd);
-		Fail(saved, "xnvme fs: cannot listen on '%s': %s", path.c_str(), strerror(saved));
+		Fail(saved, "xnvme usfs: cannot listen on '%s': %s", path.c_str(), strerror(saved));
 	}
 	return fd;
 }
@@ -318,7 +318,7 @@ static int Serve(const Args &a) {
 	sigaction(SIGTERM, &sa, nullptr);
 	signal(SIGPIPE, SIG_IGN);
 
-	fprintf(stderr, "xnvme-fs: serving pool '%s' on %s%s%s\n", a.pool.c_str(), a.socket.c_str(),
+	fprintf(stderr, "xnvme-usfs: serving pool '%s' on %s%s%s\n", a.pool.c_str(), a.socket.c_str(),
 	        a.view.empty() ? "" : ", viewed at ", a.view.c_str());
 	std::vector<int> clients;
 	std::vector<uint8_t> request;
@@ -334,7 +334,7 @@ static int Serve(const Args &a) {
 			if (errno == EINTR) {
 				continue;
 			}
-			fprintf(stderr, "xnvme-fs: poll: %s\n", strerror(errno));
+			fprintf(stderr, "xnvme-usfs: poll: %s\n", strerror(errno));
 			break;
 		}
 		if (fds[1].fd >= 0 && fds[1].revents) {
@@ -359,7 +359,7 @@ static int Serve(const Args &a) {
 					SendFrame(c, response);
 				}
 			} catch (Error &err) {
-				fprintf(stderr, "xnvme-fs: dropping a client: %s\n", err.what());
+				fprintf(stderr, "xnvme-usfs: dropping a client: %s\n", err.what());
 				gone.push_back(c);
 			}
 		}
@@ -367,7 +367,7 @@ static int Serve(const Args &a) {
 			try {
 				SendFrame(reply.first, reply.second);
 			} catch (Error &err) {
-				fprintf(stderr, "xnvme-fs: dropping a client: %s\n", err.what());
+				fprintf(stderr, "xnvme-usfs: dropping a client: %s\n", err.what());
 				if (std::find(gone.begin(), gone.end(), reply.first) == gone.end()) {
 					gone.push_back(reply.first);
 				}
@@ -396,7 +396,7 @@ static int Serve(const Args &a) {
 	for (int fd : locks) {
 		close(fd);
 	}
-	fprintf(stderr, "xnvme-fs: stopped\n");
+	fprintf(stderr, "xnvme-usfs: stopped\n");
 	return 0;
 }
 
@@ -435,13 +435,13 @@ static bool Mounted(const std::string &dir) {
 	if (!f) {
 		return false;
 	}
-	// Field 5 is the mount point, field 9, after the separator "-", the type: fuse.xnvme-fs
+	// Field 5 is the mount point, field 9, after the separator "-", the type: fuse.xnvme-usfs
 	char line[4096];
 	bool found = false;
 	while (!found && fgets(line, sizeof(line), f)) {
 		char point[PATH_MAX], type[64];
 		if (sscanf(line, "%*s %*s %*s %*s %4095s %*[^-]- %63s", point, type) == 2) {
-			found = std::string(point) == real && std::string(type) == "fuse.xnvme-fs";
+			found = std::string(point) == real && std::string(type) == "fuse.xnvme-usfs";
 		}
 	}
 	fclose(f);
@@ -453,15 +453,15 @@ static bool Mounted(const std::string &dir) {
 //! the calling process, so the calling process opens no xNVMe device before the fork.
 static int Mount(Args a) {
 	if (Mounted(a.view)) {
-		Fail(EBUSY, "xnvme fs: '%s' is already mounted", a.view.c_str());
+		Fail(EBUSY, "xnvme usfs: '%s' is already mounted", a.view.c_str());
 	}
 	int pipefd[2];
 	if (pipe2(pipefd, O_CLOEXEC) != 0) {
-		Fail(errno, "xnvme fs: pipe: %s", strerror(errno));
+		Fail(errno, "xnvme usfs: pipe: %s", strerror(errno));
 	}
 	pid_t pid = fork();
 	if (pid < 0) {
-		Fail(errno, "xnvme fs: fork: %s", strerror(errno));
+		Fail(errno, "xnvme usfs: fork: %s", strerror(errno));
 	}
 	if (pid == 0) {
 		close(pipefd[0]);
@@ -473,9 +473,9 @@ static int Mount(Args a) {
 			a.pool = sb.pool_name;
 			a.members = sb.members;
 			DefaultSocket(a);
-			// The daemon outlives mount.xnvme-fs, so it logs to a file, after writing the file's name to the pipe
-			mkdir("/run/xnvme-fs", 0755);
-			auto log = "/run/xnvme-fs/" + a.pool + ".log";
+			// The daemon outlives mount.xnvme-usfs, so it logs to a file, after writing the file's name to the pipe
+			mkdir("/run/xnvme-usfs", 0755);
+			auto log = "/run/xnvme-usfs/" + a.pool + ".log";
 			fprintf(stderr, "log %s\n", log.c_str());
 			int logfd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 			int devnull = open("/dev/null", O_RDWR);
@@ -485,7 +485,7 @@ static int Mount(Args a) {
 			close(devnull);
 			status = Serve(a);
 		} catch (Error &err) {
-			fprintf(stderr, "xnvme-fs: %s\n", err.what());
+			fprintf(stderr, "xnvme-usfs: %s\n", err.what());
 			status = 1;
 		}
 		_exit(status);
@@ -511,7 +511,7 @@ static int Mount(Args a) {
 				}
 			}
 			fprintf(stderr, "%s", log.c_str());
-			Fail(EIO, "xnvme fs: the daemon for '%s' stopped before mounting the view", a.members[0].c_str());
+			Fail(EIO, "xnvme usfs: the daemon for '%s' stopped before mounting the view", a.members[0].c_str());
 		}
 		if (Mounted(a.view)) {
 			close(pipefd[0]);
@@ -528,7 +528,7 @@ int main(int argc, char **argv) {
 		}
 	}
 	if (argc >= 2 && !strcmp(argv[1], "cp")) {
-		return xnvme_fs_cp_main(argc - 1, argv + 1);
+		return xnvme_usfs_cp_main(argc - 1, argv + 1);
 	}
 	auto a = Parse(argc, argv);
 	try {
@@ -542,7 +542,7 @@ int main(int argc, char **argv) {
 			return Info(a);
 		}
 	} catch (Error &err) {
-		fprintf(stderr, "xnvme-fs: %s\n", err.what());
+		fprintf(stderr, "xnvme-usfs: %s\n", err.what());
 		return 1;
 	}
 	Usage();

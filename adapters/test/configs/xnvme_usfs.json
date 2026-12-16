@@ -1,12 +1,12 @@
 {
-  "description": "DuckDB's tests with each test's database and temporary files on the xnvme fs pool 'ci'.",
-  "on_init": "ATTACH 'xnvme-fs://ci/{BASE_TEST_NAME}.db' AS __test__xnvme_fs; SET temp_directory = 'xnvme-fs://ci/tmp';",
-  "on_new_connection": "USE __test__xnvme_fs;",
+  "description": "DuckDB's tests with each test's database and temporary files on the xnvme usfs pool 'ci'.",
+  "on_init": "ATTACH 'xnvme-usfs://ci/{BASE_TEST_NAME}.db' AS __test__xnvme_usfs; SET temp_directory = 'xnvme-usfs://ci/tmp';",
+  "on_new_connection": "USE __test__xnvme_usfs;",
   "on_load": "skip",
   "skip_compiled": "true",
   "statically_loaded_extensions": [
     "core_functions",
-    "xnvme_fs",
+    "xnvme_usfs",
     "tpch"
   ],
   "inherit_skip_tests": "duckdb/test/configs/force_storage.json",
@@ -20,7 +20,7 @@
       ]
     },
     {
-      "reason": "Runs out of memory in DuckDB v2.0.0 itself at exactly 4 threads, in memory and without xnvme fs, as the guest has.",
+      "reason": "Runs out of memory in DuckDB v2.0.0 itself at exactly 4 threads, in memory and without xnvme usfs, as the guest has.",
       "paths": [
         "test/sql/storage/test_eviction_queue_dead_nodes_underflow.test"
       ]

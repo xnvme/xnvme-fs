@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# The packages the adapters need to build and test, on Debian and Ubuntu, beside an installed xNVMe and xnvme fs.
+# The packages the adapters need to build and test, on Debian and Ubuntu, beside an installed xNVMe and xnvme usfs.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update

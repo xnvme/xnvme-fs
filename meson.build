@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 project(
-  'xnvme-fs',
+  'xnvme-usfs',
   ['c', 'cpp'],
   version: '0.1.0',
   license: 'BSD-3-Clause',
@@ -19,7 +19,7 @@ project(
 )
 
 if host_machine.system() != 'linux'
-  error('xnvme fs is Linux only')
+  error('xnvme usfs is Linux only')
 endif
 
 pconf = import('pkgconfig')
@@ -35,7 +35,7 @@ ufuse_dep = dependency(
   default_options: ['skip-install=true'],
 )
 
-# xnvme-fs extends the 'xnvme' front-end, which runs the programs xnvme-<name> of this directory as 'xnvme <name>'
+# xnvme-usfs extends the 'xnvme' front-end, which runs the programs xnvme-<name> of this directory as 'xnvme <name>'
 # and lists in its overview the extensions whose <name>.extension is in the extension directory. An xNVMe whose
 # xnvme.pc does not name the directories has them at libexec/xnvme and share/xnvme/extensions of its prefix
 xnvme_prefix = xnvme_dep.get_variable(pkgconfig: 'prefix')
@@ -57,7 +57,7 @@ foreach dir : [get_option('prefix') / get_option('libdir'), xnvme_dep.get_variab
 endforeach
 fs_rpath = ':'.join(fs_rpaths)
 
-# Without xnvme_buf_register_dmabuf() taking a struct xnvme_mem_info, xnvme_fs_register_dmabuf()
+# Without xnvme_buf_register_dmabuf() taking a struct xnvme_mem_info, xnvme_usfs_register_dmabuf()
 # returns -ENOTSUP
 fs_dmabuf = cc.has_function(
   'xnvme_buf_register_dmabuf',
@@ -69,7 +69,7 @@ fs_dmabuf = get_option('dmabuf').require(
   error_message: 'the xNVMe built against has no xnvme_buf_register_dmabuf() taking a struct xnvme_mem_info',
 ).allowed() and fs_dmabuf
 if fs_dmabuf
-  add_project_arguments('-DXNVME_FS_DMABUF', language: ['c', 'cpp'])
+  add_project_arguments('-DXNVME_USFS_DMABUF', language: ['c', 'cpp'])
 endif
 
 link_args_hardening = get_option('hardening') ? cc.get_supported_arguments(['-znow', '-zrelro']) : []
@@ -83,9 +83,9 @@ subdir('systemd')
 summary(
   {
     'xNVMe': xnvme_dep.version() + ' at ' + xnvme_prefix,
-    'xnvme-fs, the extension': xnvme_libexecdir,
-    'fs.extension': xnvme_extensiondir,
-    'mkfs.xnvme-fs and mount.xnvme-fs': get_option('prefix') / get_option('sbindir'),
+    'xnvme-usfs, the extension': xnvme_libexecdir,
+    'usfs.extension': xnvme_extensiondir,
+    'mkfs.xnvme-usfs and mount.xnvme-usfs': get_option('prefix') / get_option('sbindir'),
     'systemd units': fs_unitdir == '' ? 'none' : fs_unitdir,
   },
   section: 'Installs into',

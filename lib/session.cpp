@@ -16,7 +16,7 @@
 #include <cstring>
 #include <unistd.h>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 File::File(std::shared_ptr<Session> session_p, std::string name_p, Opened opened)
     : session(std::move(session_p)), handle(opened.handle), name(std::move(name_p)), size(opened.size),
@@ -25,7 +25,7 @@ File::File(std::shared_ptr<Session> session_p, std::string name_p, Opened opened
 
 File::~File() {
 	// No other thread has the file once its last handle goes, so 'name' needs no lock here
-	XNVME_FS_TRACE("close", name, size);
+	XNVME_USFS_TRACE("close", name, size);
 	try {
 		std::lock_guard<std::mutex> guard(lock);
 		WriteStage();
@@ -46,7 +46,7 @@ std::string File::Name() {
 }
 
 uint64_t File::Size() {
-	XNVME_FS_TRACE("size", Name());
+	XNVME_USFS_TRACE("size", Name());
 	std::lock_guard<std::mutex> guard(lock);
 	return size + Pending();
 }
@@ -73,7 +73,7 @@ static void RequestDone(Completion *c, void *arg) {
 }
 
 void File::Submit(Request &r) {
-	XNVME_FS_TRACE(r.op == Io::READ ? "submit_read" : "submit_write", Name(), r.offset, r.nbytes);
+	XNVME_USFS_TRACE(r.op == Io::READ ? "submit_read" : "submit_write", Name(), r.offset, r.nbytes);
 	Start(r);
 }
 
@@ -97,7 +97,7 @@ void File::Start(Request &r) {
 				uint64_t end = Pending() ? size / bs * bs : (size + bs - 1) / bs * bs;
 				if (r.op != Io::READ || r.offset % bs || r.nbytes % bs || r.offset + r.nbytes > end) {
 					Fail(EINVAL,
-					     "xnvme fs: a direct %s of %llu bytes at %llu of '%s', of %llu bytes, is not of whole "
+					     "xnvme usfs: a direct %s of %llu bytes at %llu of '%s', of %llu bytes, is not of whole "
 					     "blocks on the drives",
 					     r.op == Io::READ ? "read" : "write", (unsigned long long)r.nbytes,
 					     (unsigned long long)r.offset, name.c_str(), (unsigned long long)size);
@@ -105,7 +105,7 @@ void File::Start(Request &r) {
 				pieces = Pieces(r.nbytes, r.offset);
 				for (auto &p : pieces) {
 					if (p.hole) {
-						Fail(EINVAL, "xnvme fs: a direct read of '%s' at %llu meets a hole", name.c_str(),
+						Fail(EINVAL, "xnvme usfs: a direct read of '%s' at %llu meets a hole", name.c_str(),
 						     (unsigned long long)r.offset);
 					}
 				}
@@ -240,7 +240,7 @@ void File::LoadStage() {
 		    },
 		    &tail);
 		if (c.status) {
-			Fail(c.status, "xnvme fs: reading the last block of '%s' failed: %s", name.c_str(), c.why.c_str());
+			Fail(c.status, "xnvme usfs: reading the last block of '%s' failed: %s", name.c_str(), c.why.c_str());
 		}
 		memset(stage + head, 0, bs - head);
 	}
@@ -307,7 +307,7 @@ void File::WriteStage() {
 	    },
 	    &landing);
 	if (c.status) {
-		Fail(c.status, "xnvme fs: writing %llu bytes at %llu to '%s' failed: %s", (unsigned long long)padded,
+		Fail(c.status, "xnvme usfs: writing %llu bytes at %llu to '%s' failed: %s", (unsigned long long)padded,
 		     (unsigned long long)stage_at, name.c_str(), c.why.c_str());
 	}
 	size = stage_at + stage_fill;
@@ -349,11 +349,11 @@ uint64_t File::Read(void *buffer, uint64_t nbytes, uint64_t offset) {
 	r.buf = buffer;
 	r.nbytes = nbytes;
 	r.offset = offset;
-	XNVME_FS_TRACE("read", Name(), offset, nbytes);
+	XNVME_USFS_TRACE("read", Name(), offset, nbytes);
 	Start(r);
 	Wait(r);
 	if (r.status) {
-		Fail(r.status, "xnvme fs: read of %llu bytes at %llu from '%s' failed: %s", (unsigned long long)nbytes,
+		Fail(r.status, "xnvme usfs: read of %llu bytes at %llu from '%s' failed: %s", (unsigned long long)nbytes,
 		     (unsigned long long)offset, Name().c_str(), r.completion.why.c_str());
 	}
 	return r.result;
@@ -365,17 +365,17 @@ void File::Write(const void *buffer, uint64_t nbytes, uint64_t offset) {
 	r.buf = const_cast<void *>(buffer);
 	r.nbytes = nbytes;
 	r.offset = offset;
-	XNVME_FS_TRACE("write", Name(), offset, nbytes);
+	XNVME_USFS_TRACE("write", Name(), offset, nbytes);
 	Start(r);
 	Wait(r);
 	if (r.status) {
-		Fail(r.status, "xnvme fs: write of %llu bytes at %llu to '%s' failed: %s", (unsigned long long)nbytes,
+		Fail(r.status, "xnvme usfs: write of %llu bytes at %llu to '%s' failed: %s", (unsigned long long)nbytes,
 		     (unsigned long long)offset, Name().c_str(), r.completion.why.c_str());
 	}
 }
 
 void File::Sync() {
-	XNVME_FS_TRACE("sync", Name());
+	XNVME_USFS_TRACE("sync", Name());
 	std::lock_guard<std::mutex> guard(lock);
 	WriteStage();
 	if (!dirty) {
@@ -388,7 +388,7 @@ void File::Sync() {
 }
 
 void File::Truncate(uint64_t new_size) {
-	XNVME_FS_TRACE("truncate", Name(), new_size);
+	XNVME_USFS_TRACE("truncate", Name(), new_size);
 	std::lock_guard<std::mutex> guard(lock);
 	WriteStage();
 	// The extent that holds the new end still holds the bytes past it. They are zeroed, so that after a later write
@@ -417,9 +417,9 @@ Session::Session(const std::string &pool_p, const std::string &socket_path_p, co
 		members.push_back(std::unique_ptr<Member>(new Member(m, access)));
 		block_size = std::max(block_size, members.back()->BlockSize());
 	}
-	auto buffer = getenv("XNVME_FS_APPEND_BUFFER");
+	auto buffer = getenv("XNVME_USFS_APPEND_BUFFER");
 	buffer_appends = buffer && *buffer && strcmp(buffer, "0") != 0;
-	auto stats = getenv("XNVME_FS_STATS");
+	auto stats = getenv("XNVME_USFS_STATS");
 	if (stats && *stats) {
 		sampler = std::thread(&Session::Sample, this, std::string(stats));
 	}
@@ -485,14 +485,14 @@ void Session::Sample(const std::string &path) {
 }
 
 std::shared_ptr<File> Session::Open(const std::string &name, uint32_t flags) {
-	XNVME_FS_TRACE("open", name, flags);
+	XNVME_USFS_TRACE("open", name, flags);
 	std::lock_guard<std::mutex> guard(files_lock);
 	auto it = files.find(name);
 	if (it != files.end()) {
 		auto file = it->second.lock();
 		if (file) {
 			if ((flags & OPEN_CREATE) && (flags & OPEN_EXCLUSIVE)) {
-				Fail(EEXIST, "xnvme fs: '%s' exists", name.c_str());
+				Fail(EEXIST, "xnvme usfs: '%s' exists", name.c_str());
 			}
 			if (flags & OPEN_TRUNCATE) {
 				file->Truncate(0);
@@ -552,4 +552,4 @@ void Session::SyncMembers() {
 	}
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

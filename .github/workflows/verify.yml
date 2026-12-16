@@ -56,7 +56,7 @@ jobs:
   # The version is set when the last commit of the pull request is "ver: bump to v<version>". The job then fails
   # unless meson.build has that version, CHANGELOG.md has a section for it, and the branch has every commit of main,
   # so that the merge gives main the tree this run tests. ci-result requires every job to pass when the version is
-  # set. The gates job of xNVMe also evaluates labels; no job of xnvme fs depends on a label.
+  # set. The gates job of xNVMe also evaluates labels; no job of xnvme usfs depends on a label.
   gates:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-26.04
@@ -88,12 +88,12 @@ jobs:
       - name: Make the source archive and its checksum
         run: |
           version=$(sed -nE "s/^  version: '([^']+)',$/\1/p" meson.build)
-          git archive --format=tar.gz --prefix="xnvme-fs-$version/" -o "xnvme-fs-$version.tar.gz" HEAD
-          sha256sum "xnvme-fs-$version.tar.gz" | tee "xnvme-fs-$version.tar.gz.sha256sum"
+          git archive --format=tar.gz --prefix="xnvme-usfs-$version/" -o "xnvme-usfs-$version.tar.gz" HEAD
+          sha256sum "xnvme-usfs-$version.tar.gz" | tee "xnvme-usfs-$version.tar.gz.sha256sum"
       - uses: actions/upload-artifact@v4
         with:
           name: source-archive
-          path: xnvme-fs-*.tar.gz*
+          path: xnvme-usfs-*.tar.gz*
           if-no-files-found: error
 
   source-checks:

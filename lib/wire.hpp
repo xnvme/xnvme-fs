@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 //! Little-endian encoding shared by the extent map table and the metadata socket.
 class Writer {
@@ -98,7 +98,7 @@ public:
 private:
 	void Need(uint64_t n) {
 		if (n > uint64_t(end - p)) {
-			throw Error(EPROTO, "xnvme fs: truncated message");
+			throw Error(EPROTO, "xnvme usfs: truncated message");
 		}
 	}
 	uint64_t Get(int n) {
@@ -117,4 +117,4 @@ private:
 
 uint32_t Crc32(const uint8_t *data, size_t n, uint32_t crc = 0);
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

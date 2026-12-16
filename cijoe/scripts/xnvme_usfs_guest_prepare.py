@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 """
-xnvme_fs_guest_prepare: make the guest ready for HOMI and copy the build in
+xnvme_usfs_guest_prepare: make the guest ready for HOMI and copy the build in
 ===========================================================================
 
 Waits for ssh, installs the libraries the binaries link, reserves hugepages for HOMI's DMA heap, checks that the
 guest has an IOMMU, binds the pool's members to vfio-pci, and copies into the guest, at the paths they have on this
-host, what the suites need of the tree xnvme_fs_build built at xnvme_fs.tree: the install prefix of xNVMe and
-xnvme fs, and the adapters' binaries and test data, since DuckDB's test runner changes into the directory it was compiled in.
+host, what the suites need of the tree xnvme_usfs_build built at xnvme_usfs.tree: the install prefix of xNVMe and
+xnvme usfs, and the adapters' binaries and test data, since DuckDB's test runner changes into the directory it was compiled in.
 
 Retargetable: False
 -------------------
@@ -21,7 +21,7 @@ from pathlib import Path
 from cijoe.qemu.wrapper import Guest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from xnvme_fs_build import paths  # noqa: E402
+from xnvme_usfs_build import paths  # noqa: E402
 
 # What the suites need from the adapters' built tree
 ARTIFACTS = [
@@ -30,12 +30,12 @@ ARTIFACTS = [
     "build/release/test/unittest",
     # unittest loads it by its RUNPATH, the same path in the guest
     "build/release/src/libduckdb.so",
-    "build/release/extension/xnvme_fs/behind_test",
-    "build/release/extension/xnvme_fs/xnvme-fs-bench",
+    "build/release/extension/xnvme_usfs/behind_test",
+    "build/release/extension/xnvme_usfs/xnvme-usfs-bench",
     "build/rocksdb/db_bench",
     "build/rocksdb/env_basic_test",
     "build/rocksdb/db_basic_test",
-    "build/rocksdb/xnvme_fs_async_read_test",
+    "build/rocksdb/xnvme_usfs_async_read_test",
     "duckdb/test",
     "duckdb/data",
     "duckdb/extension/tpch/dbgen/answers",
@@ -82,10 +82,10 @@ def wait_for_ssh(cijoe, timeout=300):
 def main(args, cijoe):
     p = paths(cijoe)
     adapters = Path(p["adapters"])
-    members = cijoe.getconf("xnvme_fs.guest.members", [])
-    hugepages = int(cijoe.getconf("xnvme_fs.guest.hugepages", 256))
+    members = cijoe.getconf("xnvme_usfs.guest.members", [])
+    hugepages = int(cijoe.getconf("xnvme_usfs.guest.hugepages", 256))
     if not (adapters / "build/release/duckdb").exists() or not (Path(p["prefix"]) / "bin/xnvme").exists():
-        log.error(f"xnvme_fs.tree({p['tree']}) holds no build; run workflows/xnvme-fs-build.yaml with XNVME_FS_TREE")
+        log.error(f"xnvme_usfs.tree({p['tree']}) holds no build; run workflows/xnvme-usfs-build.yaml with XNVME_USFS_TREE")
         return errno.EINVAL
     if not wait_for_ssh(cijoe):
         log.error("no ssh into the guest")
@@ -114,13 +114,13 @@ def main(args, cijoe):
             return err
 
     guest = Guest(cijoe, cijoe.config, cijoe.getconf("qemu.default_guest"))
-    tarball = Path(guest.guest_path) / "xnvme-fs-artifacts.tgz"
+    tarball = Path(guest.guest_path) / "xnvme-usfs-artifacts.tgz"
     rel = adapters.relative_to("/")
     listed = " ".join([str(Path(p["prefix"]).relative_to("/"))] + [str(rel / a) for a in ARTIFACTS])
     err, _ = cijoe.run_local(f"tar -czf {tarball} -C / {listed}")
     if err:
         return err
-    ok = cijoe.put(str(tarball), "/tmp/xnvme-fs-artifacts.tgz")
+    ok = cijoe.put(str(tarball), "/tmp/xnvme-usfs-artifacts.tgz")
     tarball.unlink()
     if not ok:
         log.error("could not copy the artifacts into the guest")
@@ -128,6 +128,6 @@ def main(args, cijoe):
     # --no-same-owner: xnvme runs an xnvme-<name> program only from a directory owned by root or by the user running
     # xnvme, and the archive records the uid of the user who built it
     err, _ = cijoe.run(
-        "sudo tar -xzf /tmp/xnvme-fs-artifacts.tgz --no-same-owner -C / && rm /tmp/xnvme-fs-artifacts.tgz"
+        "sudo tar -xzf /tmp/xnvme-usfs-artifacts.tgz --no-same-owner -C / && rm /tmp/xnvme-usfs-artifacts.tgz"
     )
     return err

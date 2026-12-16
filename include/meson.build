@@ -4,4 +4,4 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 fs_inc = include_directories('.')
-install_headers('libxnvme_fs.h')
+install_headers('libxnvme_usfs.h')

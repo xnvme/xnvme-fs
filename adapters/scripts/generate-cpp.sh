@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Generates adapters/include/yace/xnvme_fs.hpp, the C++ layer over include/libxnvme_fs.h that the adapters use, with
+# Generates adapters/include/yace/xnvme_usfs.hpp, the C++ layer over include/libxnvme_usfs.h that the adapters use, with
 # yace's cpp target. The layer is generated for C++17, which the DuckDB extension is built as, and compiles as
 # C++20, which RocksDB builds its plugin as.
 #
@@ -18,7 +18,7 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-header="$root/adapters/include/yace/xnvme_fs.hpp"
+header="$root/adapters/include/yace/xnvme_usfs.hpp"
 check=0
 if [ "${1:-}" = "--check" ]; then
 	check=1
@@ -38,18 +38,18 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 # Comparing needs no compiler: --no-check leaves out the build and run of the layer's check program
-if ! yace --emit cpp --target-option cpp.std=c++17 --meta "$root/adapters/include/yace/xnvme_fs.meta.yaml" \
+if ! yace --emit cpp --target-option cpp.std=c++17 --meta "$root/adapters/include/yace/xnvme_usfs.meta.yaml" \
 	--output "$out" -I "$root/include" $([ $check -eq 1 ] && echo --no-check) \
-	"$root/include/libxnvme_fs.h" > "$out/yace.log" 2>&1; then
+	"$root/include/libxnvme_usfs.h" > "$out/yace.log" 2>&1; then
 	cat "$out/yace.log" >&2
 	exit 1
 fi
 
 if [ $check -eq 1 ]; then
-	if ! diff -u "$header" "$out/cpp/xnvme_fs.hpp"; then
-		echo "generate-cpp.sh: $header is not what yace generates from include/libxnvme_fs.h; run generate-cpp.sh" >&2
+	if ! diff -u "$header" "$out/cpp/xnvme_usfs.hpp"; then
+		echo "generate-cpp.sh: $header is not what yace generates from include/libxnvme_usfs.h; run generate-cpp.sh" >&2
 		exit 1
 	fi
 else
-	cp "$out/cpp/xnvme_fs.hpp" "$header"
+	cp "$out/cpp/xnvme_usfs.hpp" "$header"
 fi

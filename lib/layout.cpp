@@ -24,13 +24,13 @@
 
 extern "C" {
 #include <libxnvme.h>
-#include <libxnvme_fs.h>
+#include <libxnvme_usfs.h>
 #include <linux/raid/md_p.h>
 #include <sys/prctl.h>
 #include <unistd.h>
 }
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 std::string Format(const char *fmt, ...) {
 	va_list ap;
@@ -130,28 +130,28 @@ void Superblock::Encode(uint8_t *block) const {
 
 Superblock Superblock::Decode(const uint8_t *block, const std::string &where) {
 	if (memcmp(block, MAGIC, sizeof(MAGIC)) != 0) {
-		Fail(EINVAL, "xnvme fs: %s is not a pool member: bad magic in its superblock", where.c_str());
+		Fail(EINVAL, "xnvme usfs: %s is not a pool member: bad magic in its superblock", where.c_str());
 	}
 	Superblock sb;
 	sb.layout_version = Get32(block + OFF_VERSION);
 	if (sb.layout_version != LAYOUT_VERSION) {
-		Fail(EINVAL, "xnvme fs: %s has layout version %u, this build reads version %u", where.c_str(), sb.layout_version,
+		Fail(EINVAL, "xnvme usfs: %s has layout version %u, this build reads version %u", where.c_str(), sb.layout_version,
 		     LAYOUT_VERSION);
 	}
 	if (Get32(block + OFF_CRC) != Crc32(block, OFF_CRC)) {
-		Fail(EINVAL, "xnvme fs: %s has a corrupt superblock: checksum mismatch", where.c_str());
+		Fail(EINVAL, "xnvme usfs: %s has a corrupt superblock: checksum mismatch", where.c_str());
 	}
 	sb.member_index = Get32(block + OFF_INDEX);
 	uint32_t count = Get32(block + OFF_COUNT);
 	if (count == 0 || count > MAX_MEMBERS || sb.member_index >= count) {
-		Fail(EINVAL, "xnvme fs: %s has a corrupt superblock: member %u of %u", where.c_str(), sb.member_index, count);
+		Fail(EINVAL, "xnvme usfs: %s has a corrupt superblock: member %u of %u", where.c_str(), sb.member_index, count);
 	}
 	memcpy(sb.pool_uuid, block + OFF_UUID, sizeof(sb.pool_uuid));
 	sb.extent_size = Get64(block + OFF_EXTENT);
 	sb.slot_size = Get64(block + OFF_SLOT);
 	sb.data_offset = Get64(block + OFF_DATA);
 	if (sb.extent_size < MIN_EXTENT_SIZE || sb.data_offset < SUPERBLOCK_SIZE + 2 * sb.slot_size) {
-		Fail(EINVAL, "xnvme fs: %s has a corrupt superblock: inconsistent geometry", where.c_str());
+		Fail(EINVAL, "xnvme usfs: %s has a corrupt superblock: inconsistent geometry", where.c_str());
 	}
 	sb.pool_name = FixedString(block + OFF_NAME, MAX_POOL_NAME);
 	for (size_t i = 0; i < count; i++) {
@@ -192,7 +192,7 @@ static std::vector<uint8_t> EncodeTable(const Table &table, const Superblock &sb
 	Put32(buf.data() + TOFF_CRC, Crc32(buf.data(), buf.size()));
 	buf.resize(AlignUp(buf.size(), SUPERBLOCK_SIZE), 0);
 	if (buf.size() > sb.slot_size) {
-		Fail(ENOSPC, "xnvme fs: the extent map table needs %zu bytes, a slot holds %llu", buf.size(),
+		Fail(ENOSPC, "xnvme usfs: the extent map table needs %zu bytes, a slot holds %llu", buf.size(),
 		     (unsigned long long)sb.slot_size);
 	}
 	return buf;
@@ -230,14 +230,14 @@ static bool DecodeTable(std::vector<uint8_t> &slot, const Superblock &sb, Table 
 }
 
 std::string DefaultBackend() {
-	auto env = getenv("XNVME_FS_BACKEND");
+	auto env = getenv("XNVME_USFS_BACKEND");
 	return env && *env ? std::string(env) : std::string("upcie");
 }
 
 void ValidateBackend(const std::string &backend) {
 	if (backend != "upcie" && backend != "io_uring" && backend != "io_uring_direct" && backend != "io_uring_cmd") {
 		Fail(ENOTSUP,
-		     "xnvme fs: backend '%s' is not available; 'upcie', 'io_uring', 'io_uring_direct' and "
+		     "xnvme usfs: backend '%s' is not available; 'upcie', 'io_uring', 'io_uring_direct' and "
 		     "'io_uring_cmd' are",
 		     backend.c_str());
 	}
@@ -246,20 +246,20 @@ void ValidateBackend(const std::string &backend) {
 void ValidateAccess(const Access &access) {
 	ValidateBackend(access.backend);
 	if (access.backend == "upcie" && access.homi_id == 0) {
-		Fail(EINVAL, "xnvme fs: uPCIe members are reached through HOMI; set the HOMI id");
+		Fail(EINVAL, "xnvme usfs: uPCIe members are reached through HOMI; set the HOMI id");
 	}
 }
 
 void ValidateName(const std::string &name) {
 	if (name.empty() || name.size() > MAX_FILE_NAME) {
-		Fail(ENAMETOOLONG, "xnvme fs: a file name is 1 to %zu bytes", MAX_FILE_NAME);
+		Fail(ENAMETOOLONG, "xnvme usfs: a file name is 1 to %zu bytes", MAX_FILE_NAME);
 	}
 	size_t start = 0;
 	while (start <= name.size()) {
 		auto slash = name.find('/', start);
 		auto part = name.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
 		if (part.empty() || part == "." || part == "..") {
-			Fail(EINVAL, "xnvme fs: '%s' is not a file name the pool holds", name.c_str());
+			Fail(EINVAL, "xnvme usfs: '%s' is not a file name the pool holds", name.c_str());
 		}
 		if (slash == std::string::npos) {
 			break;
@@ -498,7 +498,7 @@ static uint32_t TakeSlot(Drive::ThreadQueue &q, bool buffer = true) {
 	for (;;) {
 		while (q.free_slots.empty()) {
 			if (Reap(q.queue) < 0) {
-				Fail(EIO, "xnvme fs: polling a queue failed");
+				Fail(EIO, "xnvme usfs: polling a queue failed");
 			}
 		}
 		auto slot = q.free_slots.back();
@@ -518,12 +518,12 @@ static uint32_t TakeSlot(Drive::ThreadQueue &q, bool buffer = true) {
 
 static bool Spin() {
 	static const bool spin = [] {
-		auto poll = getenv("XNVME_FS_POLL_MODE");
+		auto poll = getenv("XNVME_USFS_POLL_MODE");
 		if (!poll || strcmp(poll, "paced") == 0) {
 			return false;
 		}
 		if (strcmp(poll, "spin") != 0) {
-			Fail(EINVAL, "xnvme fs: XNVME_FS_POLL_MODE is '%s', not 'paced' or 'spin'", poll);
+			Fail(EINVAL, "xnvme usfs: XNVME_USFS_POLL_MODE is '%s', not 'paced' or 'spin'", poll);
 		}
 		return true;
 	}();
@@ -576,7 +576,7 @@ static void Drain(Drive::ThreadQueue &q, int cls) {
 	    [](void *arg) {
 		    auto queue = static_cast<xnvme_queue *>(arg);
 		    if (Reap(queue) < 0) {
-			    Fail(EIO, "xnvme fs: polling a queue failed");
+			    Fail(EIO, "xnvme usfs: polling a queue failed");
 		    }
 		    return xnvme_queue_get_outstanding(queue) == 0;
 	    },
@@ -667,7 +667,7 @@ static void Submit(Drive::ThreadQueue &q, uint32_t slot, uint8_t opc, uint32_t n
 		} else if (opc == XNVME_SPEC_NVM_WRITE_OPCODE) {
 			q.stats->writes_in_flight--;
 		}
-		Fail(EIO, "xnvme fs: submitting a command of %llu bytes at %llu failed: %d", (unsigned long long)nbytes,
+		Fail(EIO, "xnvme usfs: submitting a command of %llu bytes at %llu failed: %d", (unsigned long long)nbytes,
 		     (unsigned long long)offset, err);
 	}
 }
@@ -714,7 +714,7 @@ Drive::Drive(const std::string &path_p, const Access &access, Member::Stats &sta
 		char *end = nullptr;
 		partition = uint32_t(strtoul(path.c_str() + at + 2, &end, 10));
 		if (!partition || *end) {
-			Fail(EINVAL, "xnvme fs: '%s' is not a controller or a controller's '/pN'", path.c_str());
+			Fail(EINVAL, "xnvme usfs: '%s' is not a controller or a controller's '/pN'", path.c_str());
 		}
 		controller = path.substr(0, at);
 	}
@@ -738,7 +738,7 @@ Drive::Drive(const std::string &path_p, const Access &access, Member::Stats &sta
 	}
 	int open_err = xnvme_dev_open_uri(controller.c_str(), &opts, &dev);
 	if (open_err) {
-		Fail(-open_err, "xnvme fs: cannot open member '%s' with the '%s' backend: %s", path.c_str(),
+		Fail(-open_err, "xnvme usfs: cannot open member '%s' with the '%s' backend: %s", path.c_str(),
 		     access.backend.c_str(), strerror(-open_err));
 	}
 	auto geo = xnvme_dev_get_geo(dev);
@@ -778,48 +778,48 @@ void Drive::OpenPartition(uint32_t number, bool raid) {
 	auto h = header.data();
 	uint32_t header_nbytes = Get32(h + 12);
 	if (memcmp(h, "EFI PART", 8) || header_nbytes < 92 || header_nbytes > lba_nbytes) {
-		Fail(EINVAL, "xnvme fs: '%s' holds no GPT", path.c_str());
+		Fail(EINVAL, "xnvme usfs: '%s' holds no GPT", path.c_str());
 	}
 	uint32_t header_crc = Get32(h + 16);
 	memset(h + 16, 0, 4);
 	if (Crc32(h, header_nbytes) != header_crc) {
-		Fail(EINVAL, "xnvme fs: the GPT header of '%s' is corrupt: checksum mismatch", path.c_str());
+		Fail(EINVAL, "xnvme usfs: the GPT header of '%s' is corrupt: checksum mismatch", path.c_str());
 	}
 	uint64_t entries_lba = Get64(h + 72);
 	uint32_t count = Get32(h + 80);
 	uint32_t entry_nbytes = Get32(h + 84);
 	uint32_t entries_crc = Get32(h + 88);
 	if (entry_nbytes < 128 || uint64_t(count) * entry_nbytes > (64ULL << 20)) {
-		Fail(EINVAL, "xnvme fs: the GPT header of '%s' is corrupt: %u entries of %u bytes", path.c_str(), count,
+		Fail(EINVAL, "xnvme usfs: the GPT header of '%s' is corrupt: %u entries of %u bytes", path.c_str(), count,
 		     entry_nbytes);
 	}
 	if (number > count) {
-		Fail(ENOENT, "xnvme fs: the GPT of '%s' has %u entries", path.c_str(), count);
+		Fail(ENOENT, "xnvme usfs: the GPT of '%s' has %u entries", path.c_str(), count);
 	}
 	uint64_t array_nbytes = uint64_t(count) * entry_nbytes;
 	std::vector<uint8_t> entries((array_nbytes + lba_nbytes - 1) / lba_nbytes * lba_nbytes);
 	Read(entries.data(), entries.size(), entries_lba * lba_nbytes);
 	if (Crc32(entries.data(), array_nbytes) != entries_crc) {
-		Fail(EINVAL, "xnvme fs: the GPT entries of '%s' are corrupt: checksum mismatch", path.c_str());
+		Fail(EINVAL, "xnvme usfs: the GPT entries of '%s' are corrupt: checksum mismatch", path.c_str());
 	}
 	auto e = entries.data() + uint64_t(number - 1) * entry_nbytes;
 	if (raid && memcmp(e, RAID_PARTITION_TYPE, sizeof(RAID_PARTITION_TYPE)) &&
 	    memcmp(e, PARTITION_TYPE, sizeof(PARTITION_TYPE))) {
 		Fail(EINVAL,
-		     "xnvme fs: '%s' is not a Linux RAID or an xnvme fs partition; its GPT type must be "
+		     "xnvme usfs: '%s' is not a Linux RAID or an xnvme usfs partition; its GPT type must be "
 		     "a19d880f-05fc-4d3b-a006-743f0f84911e or a04faa88-135a-4457-b8f6-db8bbaf344b8",
 		     path.c_str());
 	}
 	if (!raid && memcmp(e, PARTITION_TYPE, sizeof(PARTITION_TYPE))) {
 		Fail(EINVAL,
-		     "xnvme fs: '%s' is not an xnvme fs partition; its GPT type must be "
+		     "xnvme usfs: '%s' is not an xnvme usfs partition; its GPT type must be "
 		     "a04faa88-135a-4457-b8f6-db8bbaf344b8",
 		     path.c_str());
 	}
 	uint64_t first = Get64(e + 32);
 	uint64_t last = Get64(e + 40);
 	if (!first || last < first || (last + 1) * lba_nbytes > size) {
-		Fail(EINVAL, "xnvme fs: the GPT entry of '%s' is corrupt: blocks %llu to %llu", path.c_str(),
+		Fail(EINVAL, "xnvme usfs: the GPT entry of '%s' is corrupt: blocks %llu to %llu", path.c_str(),
 		     (unsigned long long)first, (unsigned long long)last);
 	}
 	size = (last - first + 1) * lba_nbytes;
@@ -874,7 +874,7 @@ Drive::ThreadQueue &Drive::Queue() {
 		q->slots[s] = static_cast<uint8_t *>(xnvme_buf_alloc(dev, chunk));
 		if (!q->slots[s]) {
 			q->FreeSlots();
-			Fail(ENOMEM, "xnvme fs: cannot allocate %llu bytes of DMA memory for a queue on '%s'",
+			Fail(ENOMEM, "xnvme usfs: cannot allocate %llu bytes of DMA memory for a queue on '%s'",
 			     (unsigned long long)(QUEUE_SLOTS_FIRST * chunk), path.c_str());
 		}
 	}
@@ -888,7 +888,7 @@ Drive::ThreadQueue &Drive::Queue() {
 		}
 		// A controller with no I/O queue left fails the creation without a status that says so
 		Fail(-err,
-		     "xnvme fs: cannot create a queue on '%s': %s; this process holds %zu there already, and the controller, "
+		     "xnvme usfs: cannot create a queue on '%s': %s; this process holds %zu there already, and the controller, "
 		     "or HOMI's limit per client over all its drives, may allow no more: cap the threads using it",
 		     path.c_str(), strerror(-err), held);
 	}
@@ -952,7 +952,7 @@ void Drive::BeginWrite(const void *buf, uint64_t nbytes, uint64_t offset, Comple
 						Drain(q, WaitClass(lba_nbytes));
 						if (q.failed) {
 							q.failed = false;
-							Fail(EIO, "xnvme fs: reading the block at %llu on '%s' to merge a write failed",
+							Fail(EIO, "xnvme usfs: reading the block at %llu on '%s' to merge a write failed",
 							     (unsigned long long)block, path.c_str());
 						}
 					}
@@ -974,7 +974,7 @@ void Drive::BeginWrite(const void *buf, uint64_t nbytes, uint64_t offset, Comple
 void *Drive::AllocDma(uint64_t nbytes) {
 	auto p = xnvme_buf_alloc(dev, nbytes);
 	if (!p) {
-		Fail(ENOMEM, "xnvme fs: cannot allocate %llu bytes of DMA memory on '%s'", (unsigned long long)nbytes,
+		Fail(ENOMEM, "xnvme usfs: cannot allocate %llu bytes of DMA memory on '%s'", (unsigned long long)nbytes,
 		     path.c_str());
 	}
 	return p;
@@ -985,13 +985,13 @@ void Drive::FreeDma(void *p) {
 }
 
 void Drive::RegisterDmabuf(int fd, void *vaddr, uint32_t kind) {
-#ifdef XNVME_FS_DMABUF
-	static_assert(XNVME_FS_MEM_HOST == XNVME_MEM_KIND_HOST && XNVME_FS_MEM_DEVICE == XNVME_MEM_KIND_DEVICE);
+#ifdef XNVME_USFS_DMABUF
+	static_assert(XNVME_USFS_MEM_HOST == XNVME_MEM_KIND_HOST && XNVME_USFS_MEM_DEVICE == XNVME_MEM_KIND_DEVICE);
 	struct xnvme_mem_info mem = {};
 	// xNVMe registers the whole dma-buf, and the end of a dma-buf is its size
 	off_t size = fd < 0 ? -1 : lseek(fd, 0, SEEK_END);
 	if (size <= 0) {
-		Fail(EINVAL, "xnvme fs: cannot register %d with '%s', it is no dma-buf", fd, path.c_str());
+		Fail(EINVAL, "xnvme usfs: cannot register %d with '%s', it is no dma-buf", fd, path.c_str());
 	}
 	mem.kind = kind;
 	mem.va = uint64_t(uintptr_t(vaddr));
@@ -999,31 +999,31 @@ void Drive::RegisterDmabuf(int fd, void *vaddr, uint32_t kind) {
 	mem.dmabuf_fd = fd;
 	int err = xnvme_buf_register_dmabuf(dev, &mem);
 	if (err) {
-		Fail(-err, "xnvme fs: cannot register a dma-buf with '%s': %s", path.c_str(), strerror(-err));
+		Fail(-err, "xnvme usfs: cannot register a dma-buf with '%s': %s", path.c_str(), strerror(-err));
 	}
 #else
 	(void)fd;
 	(void)vaddr;
 	(void)kind;
-	Fail(ENOTSUP, "xnvme fs: the xNVMe built in does not register dma-bufs");
+	Fail(ENOTSUP, "xnvme usfs: the xNVMe built in does not register dma-bufs");
 #endif
 }
 
 void Drive::UnregisterDmabuf(void *vaddr) {
-#ifdef XNVME_FS_DMABUF
+#ifdef XNVME_USFS_DMABUF
 	int err = xnvme_buf_unregister(dev, vaddr);
 	if (err) {
-		Fail(-err, "xnvme fs: cannot unregister a dma-buf from '%s': %s", path.c_str(), strerror(-err));
+		Fail(-err, "xnvme usfs: cannot unregister a dma-buf from '%s': %s", path.c_str(), strerror(-err));
 	}
 #else
 	(void)vaddr;
-	Fail(ENOTSUP, "xnvme fs: the xNVMe built in does not register dma-bufs");
+	Fail(ENOTSUP, "xnvme usfs: the xNVMe built in does not register dma-bufs");
 #endif
 }
 
 void Drive::BeginDirect(uint8_t opc, void *dma, uint64_t nbytes, uint64_t offset, Completion *c) {
 	if (offset % lba_nbytes || nbytes % lba_nbytes) {
-		Fail(EINVAL, "xnvme fs: a direct transfer of %llu bytes at %llu on '%s' is not whole blocks",
+		Fail(EINVAL, "xnvme usfs: a direct transfer of %llu bytes at %llu on '%s' is not whole blocks",
 		     (unsigned long long)nbytes, (unsigned long long)offset, path.c_str());
 	}
 	auto &q = Queue();
@@ -1057,7 +1057,7 @@ void Drive::BeginFlush(Completion *c) {
 void Drive::Poke() {
 	auto &q = Queue();
 	if (Reap(q.queue) < 0) {
-		Fail(EIO, "xnvme fs: polling a queue on '%s' failed", path.c_str());
+		Fail(EIO, "xnvme usfs: polling a queue on '%s' failed", path.c_str());
 	}
 }
 
@@ -1066,7 +1066,7 @@ void Drive::Finish(int cls) {
 	Drain(q, cls);
 	if (q.failed) {
 		q.failed = false;
-		Fail(EIO, "xnvme fs: a command on '%s' failed", path.c_str());
+		Fail(EIO, "xnvme usfs: a command on '%s' failed", path.c_str());
 	}
 }
 
@@ -1134,20 +1134,20 @@ static MdDrive ReadMdSuperblock(Drive &drive) {
 	auto where = drive.Path().c_str();
 	uint8_t sb[SUPERBLOCK_SIZE];
 	if (drive.Size() < MD_SUPER_OFFSET + sizeof(sb)) {
-		Fail(EINVAL, "xnvme fs: '%s' is too small to hold an md superblock", where);
+		Fail(EINVAL, "xnvme usfs: '%s' is too small to hold an md superblock", where);
 	}
 	drive.Read(sb, sizeof(sb), MD_SUPER_OFFSET);
 	if (Get32(sb + MD_FIELD(magic)) != MD_SB_MAGIC || Get32(sb + MD_FIELD(major_version)) != 1 ||
 	    Get64(sb + MD_FIELD(super_offset)) != MD_SUPER_OFFSET / 512) {
-		Fail(EINVAL, "xnvme fs: '%s' holds no md superblock of format 1.2", where);
+		Fail(EINVAL, "xnvme usfs: '%s' holds no md superblock of format 1.2", where);
 	}
 	uint32_t max_dev = Get32(sb + MD_FIELD(max_dev));
 	uint32_t nbytes = uint32_t(sizeof(struct mdp_superblock_1)) + 2 * max_dev;
 	if (max_dev == 0 || nbytes > sizeof(sb)) {
-		Fail(EINVAL, "xnvme fs: the md superblock of '%s' is corrupt: %u devices", where, max_dev);
+		Fail(EINVAL, "xnvme usfs: the md superblock of '%s' is corrupt: %u devices", where, max_dev);
 	}
 	if (Get32(sb + MD_FIELD(sb_csum)) != MdChecksum(sb, nbytes)) {
-		Fail(EINVAL, "xnvme fs: the md superblock of '%s' is corrupt: checksum mismatch", where);
+		Fail(EINVAL, "xnvme usfs: the md superblock of '%s' is corrupt: checksum mismatch", where);
 	}
 	MdDrive md;
 	memcpy(md.set_uuid, sb + MD_FIELD(set_uuid), sizeof(md.set_uuid));
@@ -1161,22 +1161,22 @@ static MdDrive ReadMdSuperblock(Drive &drive) {
 	uint32_t dev_number = Get32(sb + MD_FIELD(dev_number));
 	md.role = dev_number < max_dev ? Get16(sb + MD_FIELD(dev_roles) + 2 * dev_number) : MD_DISK_ROLE_SPARE;
 	if (md.level != 0) {
-		Fail(ENOTSUP, "xnvme fs: '%s' belongs to an md set of level %d; only RAID 0 is striped", where, int(md.level));
+		Fail(ENOTSUP, "xnvme usfs: '%s' belongs to an md set of level %d; only RAID 0 is striped", where, int(md.level));
 	}
 	// Any feature but RAID 0's layout field changes where data lies, as a reshape in progress does
 	if (features & ~uint32_t(MD_FEATURE_RAID0_LAYOUT)) {
-		Fail(ENOTSUP, "xnvme fs: '%s' belongs to an md set with features 0x%x, which xnvme fs does not map", where,
+		Fail(ENOTSUP, "xnvme usfs: '%s' belongs to an md set with features 0x%x, which xnvme usfs does not map", where,
 		     features);
 	}
 	if (md.role >= md.raid_disks) {
-		Fail(EINVAL, "xnvme fs: '%s' is not an active drive of its md set", where);
+		Fail(EINVAL, "xnvme usfs: '%s' is not an active drive of its md set", where);
 	}
 	if (md.chunk_sectors == 0 || (uint64_t(md.chunk_sectors) * 512) % drive.BlockSize()) {
-		Fail(EINVAL, "xnvme fs: the md set of '%s' has a chunk of %u sectors, not whole blocks", where,
+		Fail(EINVAL, "xnvme usfs: the md set of '%s' has a chunk of %u sectors, not whole blocks", where,
 		     md.chunk_sectors);
 	}
 	if ((md.data_offset + md.data_size) * 512 > drive.Size() || (md.data_offset * 512) % drive.BlockSize()) {
-		Fail(EINVAL, "xnvme fs: the md superblock of '%s' is corrupt: data at sector %llu, %llu sectors", where,
+		Fail(EINVAL, "xnvme usfs: the md superblock of '%s' is corrupt: data at sector %llu, %llu sectors", where,
 		     (unsigned long long)md.data_offset, (unsigned long long)md.data_size);
 	}
 	return md;
@@ -1216,19 +1216,19 @@ void Member::OpenStripe(const std::vector<std::string> &names, const Access &acc
 	std::vector<MdDrive> md;
 	for (auto &name : names) {
 		if (name.empty() || (access.backend == "upcie" && name.find('/') == 0)) {
-			Fail(EINVAL, "xnvme fs: member '%s' is not drives joined by '+'", path.c_str());
+			Fail(EINVAL, "xnvme usfs: member '%s' is not drives joined by '+'", path.c_str());
 		}
 		opened.push_back(std::unique_ptr<Drive>(new Drive(name, access, stats, true)));
 		md.push_back(ReadMdSuperblock(*opened.back()));
 	}
 	auto &first = md[0];
 	if (first.raid_disks != names.size()) {
-		Fail(EINVAL, "xnvme fs: member '%s' names %zu drives, its md set has %u", path.c_str(), names.size(),
+		Fail(EINVAL, "xnvme usfs: member '%s' names %zu drives, its md set has %u", path.c_str(), names.size(),
 		     first.raid_disks);
 	}
 	drives.resize(names.size());
 	// md rounds each drive's data down to whole chunks; a set whose drives then differ in size has several zones,
-	// each striped over fewer drives, which xnvme fs does not map
+	// each striped over fewer drives, which xnvme usfs does not map
 	uint64_t chunk_sectors = first.chunk_sectors;
 	uint64_t sectors = first.data_size / chunk_sectors * chunk_sectors;
 	uint32_t block = opened[0]->BlockSize();
@@ -1236,21 +1236,21 @@ void Member::OpenStripe(const std::vector<std::string> &names, const Access &acc
 		auto where = names[i].c_str();
 		if (memcmp(md[i].set_uuid, first.set_uuid, sizeof(first.set_uuid)) || md[i].raid_disks != first.raid_disks ||
 		    md[i].chunk_sectors != first.chunk_sectors) {
-			Fail(EINVAL, "xnvme fs: '%s' and '%s' belong to different md sets", names[0].c_str(), where);
+			Fail(EINVAL, "xnvme usfs: '%s' and '%s' belong to different md sets", names[0].c_str(), where);
 		}
 		if (md[i].events != first.events) {
-			Fail(EINVAL, "xnvme fs: the md superblocks of '%s' and '%s' disagree: events %llu and %llu",
+			Fail(EINVAL, "xnvme usfs: the md superblocks of '%s' and '%s' disagree: events %llu and %llu",
 			     names[0].c_str(), where, (unsigned long long)first.events, (unsigned long long)md[i].events);
 		}
 		if (md[i].data_size / chunk_sectors * chunk_sectors != sectors) {
-			Fail(ENOTSUP, "xnvme fs: the drives of md set '%s' differ in size, which xnvme fs does not stripe",
+			Fail(ENOTSUP, "xnvme usfs: the drives of md set '%s' differ in size, which xnvme usfs does not stripe",
 			     path.c_str());
 		}
 		if (opened[i]->BlockSize() != block) {
-			Fail(EINVAL, "xnvme fs: the drives of md set '%s' differ in block size", path.c_str());
+			Fail(EINVAL, "xnvme usfs: the drives of md set '%s' differ in block size", path.c_str());
 		}
 		if (drives[md[i].role]) {
-			Fail(EINVAL, "xnvme fs: '%s' and '%s' hold the same place in their md set",
+			Fail(EINVAL, "xnvme usfs: '%s' and '%s' hold the same place in their md set",
 			     drives[md[i].role]->Path().c_str(), where);
 		}
 		opened[i]->Narrow(md[i].data_offset * 512, sectors * 512);
@@ -1411,26 +1411,26 @@ void Member::Sync() {
 
 static void CheckNames(const std::string &name, const std::vector<std::string> &members) {
 	if (name.empty() || name.size() >= MAX_POOL_NAME) {
-		Fail(EINVAL, "xnvme fs: a pool name is 1 to %zu characters", MAX_POOL_NAME - 1);
+		Fail(EINVAL, "xnvme usfs: a pool name is 1 to %zu characters", MAX_POOL_NAME - 1);
 	}
 	for (char c : name) {
 		if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') {
-			Fail(EINVAL, "xnvme fs: pool name '%s' may hold only letters, digits, '_', '-' and '.'", name.c_str());
+			Fail(EINVAL, "xnvme usfs: pool name '%s' may hold only letters, digits, '_', '-' and '.'", name.c_str());
 		}
 	}
 	if (members.empty()) {
-		Fail(EINVAL, "xnvme fs: no pool members");
+		Fail(EINVAL, "xnvme usfs: no pool members");
 	}
 	if (members.size() > MAX_MEMBERS) {
-		Fail(EINVAL, "xnvme fs: a pool has at most %zu members", MAX_MEMBERS);
+		Fail(EINVAL, "xnvme usfs: a pool has at most %zu members", MAX_MEMBERS);
 	}
 	for (size_t i = 0; i < members.size(); i++) {
 		if (members[i].empty() || members[i].size() >= MAX_MEMBER_PATH) {
-			Fail(EINVAL, "xnvme fs: a member is named by 1 to %zu characters", MAX_MEMBER_PATH - 1);
+			Fail(EINVAL, "xnvme usfs: a member is named by 1 to %zu characters", MAX_MEMBER_PATH - 1);
 		}
 		for (size_t j = 0; j < i; j++) {
 			if (members[i] == members[j]) {
-				Fail(EINVAL, "xnvme fs: member '%s' is listed twice", members[i].c_str());
+				Fail(EINVAL, "xnvme usfs: member '%s' is listed twice", members[i].c_str());
 			}
 		}
 	}
@@ -1450,7 +1450,7 @@ std::unique_ptr<Pool> Pool::Format(const std::string &name, const std::vector<st
 	ValidateAccess(access);
 	CheckNames(name, members);
 	if (extent_size < MIN_EXTENT_SIZE || (extent_size & (extent_size - 1))) {
-		Fail(EINVAL, "xnvme fs: the extent size is a power of two of at least %llu bytes",
+		Fail(EINVAL, "xnvme usfs: the extent size is a power of two of at least %llu bytes",
 		     (unsigned long long)MIN_EXTENT_SIZE);
 	}
 	auto pool = std::unique_ptr<Pool>(new Pool());
@@ -1461,7 +1461,7 @@ std::unique_ptr<Pool> Pool::Format(const std::string &name, const std::vector<st
 	for (auto &m : pool->members) {
 		smallest = std::min(smallest, m->Size());
 		if (!overwrite && HoldsSuperblock(*m)) {
-			Fail(EEXIST, "xnvme fs: member '%s' already holds a pool superblock; pass overwrite", m->Path().c_str());
+			Fail(EEXIST, "xnvme usfs: member '%s' already holds a pool superblock; pass overwrite", m->Path().c_str());
 		}
 	}
 
@@ -1472,7 +1472,7 @@ std::unique_ptr<Pool> Pool::Format(const std::string &name, const std::vector<st
 	sb.slot_size = AlignUp((1ULL << 20) + total_extents * 8, SUPERBLOCK_SIZE);
 	sb.data_offset = AlignUp(SUPERBLOCK_SIZE + 2 * sb.slot_size, DATA_ALIGN);
 	if (smallest < sb.data_offset + extent_size) {
-		Fail(EINVAL, "xnvme fs: a member of %llu bytes holds no extent of %llu bytes after its metadata area",
+		Fail(EINVAL, "xnvme usfs: a member of %llu bytes holds no extent of %llu bytes after its metadata area",
 		     (unsigned long long)smallest, (unsigned long long)extent_size);
 	}
 
@@ -1507,7 +1507,7 @@ Superblock Pool::Peek(const std::string &member, const Access &access) {
 	Member m(member, access);
 	std::string where = "member '" + member + "'";
 	if (m.Size() < SUPERBLOCK_SIZE) {
-		Fail(EINVAL, "xnvme fs: %s is smaller than a superblock", where.c_str());
+		Fail(EINVAL, "xnvme usfs: %s is smaller than a superblock", where.c_str());
 	}
 	uint8_t block[SUPERBLOCK_SIZE];
 	m.Read(block, SUPERBLOCK_SIZE, 0);
@@ -1518,21 +1518,21 @@ std::unique_ptr<Pool> Pool::Open(const std::string &name, const std::vector<std:
                                  const Access &access) {
 	ValidateAccess(access);
 	if (members.empty()) {
-		Fail(EINVAL, "xnvme fs: no pool members");
+		Fail(EINVAL, "xnvme usfs: no pool members");
 	}
 	auto pool = std::unique_ptr<Pool>(new Pool());
 	for (size_t i = 0; i < members.size(); i++) {
 		auto member = std::unique_ptr<Member>(new Member(members[i], access));
 		std::string where = "member '" + members[i] + "'";
 		if (member->Size() < SUPERBLOCK_SIZE) {
-			Fail(EINVAL, "xnvme fs: %s is smaller than a superblock", where.c_str());
+			Fail(EINVAL, "xnvme usfs: %s is smaller than a superblock", where.c_str());
 		}
 		uint8_t block[SUPERBLOCK_SIZE];
 		member->Read(block, SUPERBLOCK_SIZE, 0);
 		auto sb = Superblock::Decode(block, where);
 
 		if (sb.pool_name != name) {
-			Fail(EINVAL, "xnvme fs: %s belongs to pool '%s', not '%s'", where.c_str(), sb.pool_name.c_str(),
+			Fail(EINVAL, "xnvme usfs: %s belongs to pool '%s', not '%s'", where.c_str(), sb.pool_name.c_str(),
 			     name.c_str());
 		}
 		if (sb.members != members) {
@@ -1543,26 +1543,26 @@ std::unique_ptr<Pool> Pool::Open(const std::string &name, const std::vector<std:
 			for (auto &m : members) {
 				want += (want.empty() ? "" : ", ") + m;
 			}
-			Fail(EINVAL, "xnvme fs: %s lists members [%s], not [%s]", where.c_str(), have.c_str(), want.c_str());
+			Fail(EINVAL, "xnvme usfs: %s lists members [%s], not [%s]", where.c_str(), have.c_str(), want.c_str());
 		}
 		if (sb.member_index != i) {
-			Fail(EINVAL, "xnvme fs: %s is member %u of the pool, listed as member %zu", where.c_str(), sb.member_index,
+			Fail(EINVAL, "xnvme usfs: %s is member %u of the pool, listed as member %zu", where.c_str(), sb.member_index,
 			     i);
 		}
 		if (i > 0) {
 			auto &first = pool->superblock;
 			if (memcmp(sb.pool_uuid, first.pool_uuid, sizeof(sb.pool_uuid)) != 0) {
-				Fail(EINVAL, "xnvme fs: %s belongs to another instance of pool '%s'", where.c_str(), name.c_str());
+				Fail(EINVAL, "xnvme usfs: %s belongs to another instance of pool '%s'", where.c_str(), name.c_str());
 			}
 			if (sb.extent_size != first.extent_size || sb.slot_size != first.slot_size ||
 			    sb.data_offset != first.data_offset) {
-				Fail(EINVAL, "xnvme fs: %s has another geometry than member 0", where.c_str());
+				Fail(EINVAL, "xnvme usfs: %s has another geometry than member 0", where.c_str());
 			}
 		} else {
 			pool->superblock = sb;
 		}
 		if (member->Size() < sb.data_offset) {
-			Fail(EINVAL, "xnvme fs: %s is smaller than its metadata area", where.c_str());
+			Fail(EINVAL, "xnvme usfs: %s is smaller than its metadata area", where.c_str());
 		}
 		pool->members.push_back(std::move(member));
 	}
@@ -1601,7 +1601,7 @@ Table Pool::ReadTable() {
 		}
 	}
 	if (!found) {
-		Fail(EINVAL, "xnvme fs: pool '%s' holds no valid extent map table", superblock.pool_name.c_str());
+		Fail(EINVAL, "xnvme usfs: pool '%s' holds no valid extent map table", superblock.pool_name.c_str());
 	}
 	return best;
 }
@@ -1613,4 +1613,4 @@ void Pool::WriteTable(const Table &table) {
 	members[0]->Sync();
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

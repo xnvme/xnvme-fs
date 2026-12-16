@@ -7,7 +7,7 @@
 # guest which that file describes. Each controller has two entries, its block device with the kernel's driver and
 # its PCI address with a userspace driver. The tests use the first device labelled "pcie" for a pool on one
 # controller, and the devices labelled "fs" where a test needs several controllers or partitions one. Run the tests
-# as root on the machine that has the controllers, with xnvme and its extension xnvme-fs on PATH:
+# as root on the machine that has the controllers, with xnvme and its extension xnvme-usfs on PATH:
 #
 #   pytest --config configs/test-fs.toml --output /tmp/fs-homi --homi-id 42 -k pcie tests/test_fs.py
 #   pytest --config configs/test-fs.toml --output /tmp/fs-kernel -k test_stripe_kernel tests/test_fs.py

@@ -4,9 +4,9 @@ SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# xnvme fs design
+# xnvme usfs design
 
-This page describes why xnvme fs is built the way it is. The pages under
+This page describes why xnvme usfs is built the way it is. The pages under
 Concepts specify the parts in detail: [pools](concepts/pools.md),
 [extents](concepts/extents.md), [leases and commits](concepts/leases.md), the
 [server and its protocol](concepts/server.md), the [view](concepts/view.md),
@@ -39,11 +39,11 @@ DuckDB and RocksDB, a writable FUSE view, and drives other than NVMe drives.
 
 ## Architecture: AiSIO with HOMI
 
-xnvme fs demonstrates the AiSIO architecture. In AiSIO, several independent
+xnvme usfs demonstrates the AiSIO architecture. In AiSIO, several independent
 processes share NVMe controllers. One process owns each controller, and every
 process submits commands on I/O queues of its own.
 
-xnvme fs builds against the branch `wip` of safl/xnvme, whose
+xnvme usfs builds against the branch `wip` of safl/xnvme, whose
 uPCIe backend has that control plane. `xnvme homi serve BDF --be upcie --homi-id N` owns a
 controller: the device, its DMA memory and its admin queue. The HOMI server
 serves clients on `/tmp/xnvme-homi-N.sock`. A client opens the same device
@@ -55,18 +55,18 @@ Three kinds of process take part:
 | Process | Unit | Role |
 |---|---|---|
 | HOMI | `xnvme-homi@<id>` (xNVMe) | owns the controllers through vfio and the IOMMU; creates I/O queues for its clients |
-| `xnvme fs serve` | `xnvme-fs@<pool>` | HOMI client; the only process that changes the pool's metadata: superblock, extent maps, leases; serves the metadata socket and a read-only FUSE view |
-| DuckDB or RocksDB with its adapter (the DuckDB extension `xnvme_fs`, the RocksDB plugin `xnvme_fs`) | the application | HOMI client for data, with I/O queues of its own per thread; client of the socket of `xnvme fs serve` for metadata |
+| `xnvme usfs serve` | `xnvme-usfs@<pool>` | HOMI client; the only process that changes the pool's metadata: superblock, extent maps, leases; serves the metadata socket and a read-only FUSE view |
+| DuckDB or RocksDB with its adapter (the DuckDB extension `xnvme_usfs`, the RocksDB plugin `xnvme_usfs`) | the application | HOMI client for data, with I/O queues of its own per thread; client of the socket of `xnvme usfs serve` for metadata |
 
 ### Why not the kernel's file systems
 
 AiSIO can interoperate with a kernel file system. That takes four parts:
 HOMI, qublk (a block device for the kernel), XFS, and xal (a library that
 resolves files to LBAs, as FIEMAP does).
-xnvme fs takes the other approach. xnvme fs defines the on-drive layout
-itself, and no kernel driver handles its I/O. `xnvme fs serve` shows the
+xnvme usfs takes the other approach. xnvme usfs defines the on-drive layout
+itself, and no kernel driver handles its I/O. `xnvme usfs serve` shows the
 pool's files through a read-only FUSE mount, which is a view for management
-and not an overlay on an existing file system. xnvme fs needs neither qublk
+and not an overlay on an existing file system. xnvme usfs needs neither qublk
 nor xal.
 
 ### Clients are database instances
@@ -77,24 +77,24 @@ writes. RocksDB is an LSM store, with log appends, many immutable files and
 background compaction. Supporting both shows that the design is not fitted to
 one engine.
 
-Each engine uses xnvme fs through its own pluggable file layer, and is not
+Each engine uses xnvme usfs through its own pluggable file layer, and is not
 modified: DuckDB through its file system extension interface, RocksDB through
 a `FileSystem` plugin that RocksDB loads by URI. Each instance has its own
-files and extents. `xnvme fs serve` divides a pool between the instances with
+files and extents. `xnvme usfs serve` divides a pool between the instances with
 leases, and allows one process at a time to have a given file open. RocksDB's
 `LOCK` file relies on that rule to lock a database across processes. An
-engine that requires `mmap` or the kernel page cache cannot use xnvme fs.
+engine that requires `mmap` or the kernel page cache cannot use xnvme usfs.
 
 ### The metadata socket
 
-`xnvme fs serve` listens on a Unix socket, `/run/xnvme-fs/<pool>.sock`.
+`xnvme usfs serve` listens on a Unix socket, `/run/xnvme-usfs/<pool>.sock`.
 Neither engine's file interface has extents, only files and byte offsets;
-extents belong to xnvme fs. The socket carries a small file service that both
+extents belong to xnvme usfs. The socket carries a small file service that both
 adapters use. Its operations are hello, open, close, lease, commit, truncate,
 stat, list, mkdir, rmdir, remove, rename and info, and for read leases index,
 watch and release.
 
-The adapter runs inside the engine's process. Through `libxnvme-fs`, the
+The adapter runs inside the engine's process. Through `libxnvme-usfs`, the
 adapter opens and closes files on the socket, leases whole extents (64 MiB
 each by default), maps the engine's file offsets to its leased extents
 itself, commits a file's size and extent map when the engine syncs the file,
@@ -104,26 +104,26 @@ RocksDB uses more of the service than DuckDB does: renames (for its `CURRENT`
 file), directory listings and syncs, a `LOCK` file, and the creation and
 removal of many files as compaction runs.
 
-`xnvme fs serve` writes the table of maps on its own queues. Each write is
+`xnvme usfs serve` writes the table of maps on its own queues. Each write is
 copy-on-write to one of two alternating slots, and carries a generation
 number.
 
 ### The FUSE view
 
-`xnvme fs serve --view /mnt/aisio/<pool>` mounts the pool read-only and lists
+`xnvme usfs serve --view /mnt/aisio/<pool>` mounts the pool read-only and lists
 its files: the databases, their write-ahead logs and their spill files. Each
-file has the size that `xnvme fs serve` last received from the file's client,
+file has the size that `xnvme usfs serve` last received from the file's client,
 at a commit, a truncate or a close.
 
-A read in the view goes through the queues of `xnvme fs serve`, while DuckDB
+A read in the view goes through the queues of `xnvme usfs serve`, while DuckDB
 does I/O on the same controller. The view opens files for direct I/O, so the
 kernel caches no pages of a file that an engine changes.
 
-`xnvme fs serve` handles the FUSE protocol on `/dev/fuse` itself, with ufuse
+`xnvme usfs serve` handles the FUSE protocol on `/dev/fuse` itself, with ufuse
 (github.com/safl/ufuse, the meson wrap `subprojects/ufuse.wrap` at v0.4.0).
 ufuse is a header-only library that depends only on the kernel's
 `<linux/fuse.h>`. The descriptor of `/dev/fuse` is one more descriptor in the
-poll loop of `xnvme fs serve`, so a read through the view delays metadata
+poll loop of `xnvme usfs serve`, so a read through the view delays metadata
 requests for the duration of the read. One read is at most 128 KiB. Mounting
 the view needs `CAP_SYS_ADMIN`.
 
@@ -135,13 +135,13 @@ socket. The index holds every file's size and extents, and where each
 member's drives start on their namespaces. The server grants the index under
 a read lease. The reader addresses the drives itself through HOMI.
 
-While a read lease is held, `xnvme fs serve` allocates no extent that the
+While a read lease is held, `xnvme usfs serve` allocates no extent that the
 index names to another file. An extent that a truncate or a removal frees
 stays allocated until every read lease taken at or before that moment is
 released, or the connection that holds the lease closes.
 
 A reader sends a watch request for its lease on a connection of its own.
-`xnvme fs serve` answers the watch when a change to names, sizes or extents
+`xnvme usfs serve` answers the watch when a change to names, sizes or extents
 makes the index stale. The reader then discards its index and requests a new
 one.
 
@@ -151,14 +151,14 @@ The read lease protects extents, not their contents.
 
 ### Failure
 
-When DuckDB exits or crashes, its connection closes. `xnvme fs serve` then
+When DuckDB exits or crashes, its connection closes. `xnvme usfs serve` then
 closes DuckDB's files, and frees the extents leased past the size it last
 received for each file. Files that DuckDB never synced, its spill files among
 them, stay in the server's namespace with their extents until they are
 removed or the server stops. The table does not name these files, so a
 restarted server does not have them and their extents are free.
 
-When `xnvme fs serve` exits or crashes, the table on the drive is
+When `xnvme usfs serve` exits or crashes, the table on the drive is
 authoritative. A restarted server reads the table, and DuckDB's next open
 goes through the restarted server.
 
@@ -171,7 +171,7 @@ the design.
 
 ## A model for the kernel
 
-xnvme fs also models what a kernel file system would need to offer for AiSIO
+xnvme usfs also models what a kernel file system would need to offer for AiSIO
 to do I/O on its files directly:
 
 * regions assigned to clients
@@ -187,17 +187,17 @@ them.
 
 ## Names
 
-"xnvme fs" names the parts that do not depend on an engine: `xnvme fs serve`,
+"xnvme usfs" names the parts that do not depend on an engine: `xnvme usfs serve`,
 the on-drive layout, the socket protocol and the FUSE view. The binding of an
-engine is an adapter: the DuckDB extension `xnvme_fs` and the RocksDB
-`FileSystem` plugin `xnvme_fs`.
+engine is an adapter: the DuckDB extension `xnvme_usfs` and the RocksDB
+`FileSystem` plugin `xnvme_usfs`.
 
-"AiSIO" names the architecture that xnvme fs demonstrates. Once the mapping
+"AiSIO" names the architecture that xnvme usfs demonstrates. Once the mapping
 from a file's bytes to blocks on the drives is known, any process can do I/O
 on those blocks directly, and can inspect the files through an ordinary
 mounted view.
 
-## Where xnvme fs plugs into DuckDB
+## Where xnvme usfs plugs into DuckDB
 
 DuckDB routes the database, the write-ahead log, temporary files and external
 files through its `VirtualFileSystem`. `RegisterSubSystem` adds a file system
@@ -207,9 +207,9 @@ synchronous `pread` and `pwrite` calls on the calling thread
 blocks are 32 to 256 KiB. DuckDB does no read-ahead for spill files. The file
 references are to DuckDB v2.0.0.
 
-xnvme fs registers for the prefix `xnvme-fs://`. `ATTACH
-'xnvme-fs://pool0/tpch.db'` stores a database on the pool `pool0`, and `SET
-temp_directory = 'xnvme-fs://pool0/tmp'` stores the spill files there.
+xnvme usfs registers for the prefix `xnvme-usfs://`. `ATTACH
+'xnvme-usfs://pool0/tpch.db'` stores a database on the pool `pool0`, and `SET
+temp_directory = 'xnvme-usfs://pool0/tmp'` stores the spill files there.
 
 ## Layout
 
@@ -222,16 +222,16 @@ space for the slots, so all members have the same data offset.
 
 The *table* holds the pool's namespace and extent maps: every directory, and
 every file with its durable size and its extents in file-offset order.
-`xnvme fs serve` writes the whole table, copy-on-write, to the slot that the
+`xnvme usfs serve` writes the whole table, copy-on-write, to the slot that the
 table's generation selects, and flushes the member. The table's header
 carries the pool's UUID and a CRC-32. A torn write fails the checksum, and a
 table that an earlier pool left on the same drive has another UUID, so
-`xnvme fs serve` reads neither back. On start, `xnvme fs serve` takes the
+`xnvme usfs serve` reads neither back. On start, `xnvme usfs serve` takes the
 valid slot with the higher generation.
 
 ### Which files are in the table
 
-xnvme fs has one kind of file. DuckDB's database, its write-ahead log and its
+xnvme usfs has one kind of file. DuckDB's database, its write-ahead log and its
 spill files differ in when DuckDB syncs them, and the syncs alone decide
 which files are in the table:
 
@@ -247,16 +247,16 @@ table is the size at its last commit, not at its last write.
 
 A file that was never committed remains after the client that wrote it has
 gone, and the next client can read it, as a closed file remains in the
-kernel's page cache. The file is lost when `xnvme fs serve` stops, as a crash
+kernel's page cache. The file is lost when `xnvme usfs serve` stops, as a crash
 of a kernel loses a file that was never synced.
 
 When a truncate or a removal takes extents from a file in the table, the
-extents become free only after `xnvme fs serve` has written a table without
+extents become free only after `xnvme usfs serve` has written a table without
 them.
 
 ### Zeros past the end of a file
 
-`xnvme fs serve` clears an extent with the Write Zeroes command before it
+`xnvme usfs serve` clears an extent with the Write Zeroes command before it
 leases the extent to a file. A truncate that cuts an extent writes zeros from
 the new size to the end of that extent, or to the old size if that comes
 first. A range of a file that nothing wrote therefore reads as zeros, and no
@@ -276,7 +276,7 @@ and the appends after it are kept in DMA memory of the size of one command,
 called the stage. An append is copied once, into the stage, and written from
 the stage.
 
-With `XNVME_FS_APPEND_BUFFER` set, a file keeps appends smaller than one
+With `XNVME_USFS_APPEND_BUFFER` set, a file keeps appends smaller than one
 command in the stage and serves reads of them from the stage. The file writes
 the staged appends as one command at a sync, a truncate, the file's close, a
 write that reaches the block holding the file's end, or when the stage is
@@ -301,10 +301,10 @@ the writes still in flight over the bytes that the drives returned.
 
 In the kernel, blk-mq maps per-CPU software queues onto the hardware queues
 that the controller grants, however many those are, so an application does
-not depend on that number. xnvme fs gives each thread a queue of its own on
+not depend on that number. xnvme usfs gives each thread a queue of its own on
 each drive. The number of I/O queues that a controller grants therefore
 limits the total number of threads of all clients of the drive, the thread of
-`xnvme fs serve` included. Controllers differ in how many I/O queues they
+`xnvme usfs serve` included. Controllers differ in how many I/O queues they
 grant. HOMI also limits the number of queue pairs of one client over all its
 controllers.
 
@@ -317,13 +317,13 @@ is implemented.
 
 ### Backends
 
-xnvme fs is designed for xNVMe's uPCIe backend through HOMI. The drives are
-bound to vfio-pci and owned by HOMI. DuckDB's threads and `xnvme fs serve`
+xnvme usfs is designed for xNVMe's uPCIe backend through HOMI. The drives are
+bound to vfio-pci and owned by HOMI. DuckDB's threads and `xnvme usfs serve`
 submit commands on queues of their own as HOMI clients, and no kernel driver
 is in the data path.
 
 The same library also reaches the drives through the kernel's nvme driver,
-selected with `Access.backend` or `XNVME_FS_BACKEND`. The three kernel
+selected with `Access.backend` or `XNVME_USFS_BACKEND`. The three kernel
 backends exist for comparison, and each differs from the previous one in one
 respect:
 
@@ -331,18 +331,18 @@ respect:
 |---|---|
 | `io_uring` | reads and writes the namespace's block device through the page cache |
 | `io_uring_direct` | reads and writes the block device without the page cache |
-| `io_uring_cmd` | passes the NVMe commands that xnvme fs builds for HOMI through the namespace's character device |
+| `io_uring_cmd` | passes the NVMe commands that xnvme usfs builds for HOMI through the namespace's character device |
 
 With `io_uring_cmd`, the difference from uPCIe is only which component owns
 the queues.
 
-On the kernel backends, xnvme fs waits for completions as it does on HOMI, by
+On the kernel backends, xnvme usfs waits for completions as it does on HOMI, by
 paced polling of its queues, so the backend is the only difference between
 runs. The reads and writes of `io_uring` cannot express Write Zeroes, so
-xnvme fs writes zeros instead, and a sync is an `fsync` of the device.
+xnvme usfs writes zeros instead, and a sync is an `fsync` of the device.
 
 md sets remain usable on the kernel backends. mdadm creates and inspects a
-set on the block devices, and xnvme fs maps the set through the character
+set on the block devices, and xnvme usfs maps the set through the character
 devices. The kernel's array must not be assembled for writing at the same
 time.
 
@@ -354,7 +354,7 @@ request that is not done at the first poll sleeps for half of the average of
 its class before the thread polls again, as the kernel's hybrid polling
 sleeps before it polls. A thread that reads therefore does not occupy its
 core for the whole wait on the drive. Flushes, and the writes of a stage,
-wait the same way with averages of their own. `XNVME_FS_POLL_MODE=spin` makes
+wait the same way with averages of their own. `XNVME_USFS_POLL_MODE=spin` makes
 every wait poll without sleeping, which uses more CPU time per request.
 
 Polling on the kernel backends does not use what the kernel offers there. The
@@ -364,38 +364,38 @@ an eventfd on the ring or through io_uring's own wait for completions.
 ## Partitions, mkfs and mount
 
 A pool member is a controller that HOMI owns, such as `0000:84:00.0`, or one
-partition of the controller's GPT, such as `0000:84:00.0/p2`. xnvme fs
+partition of the controller's GPT, such as `0000:84:00.0/p2`. xnvme usfs
 follows the conventions of Linux file systems. The drive is partitioned with
 `sgdisk`, `fdisk` or `parted` while the kernel's nvme driver has the drive.
-The xnvme fs partition has the type `a04faa88-135a-4457-b8f6-db8bbaf344b8`,
+The xnvme usfs partition has the type `a04faa88-135a-4457-b8f6-db8bbaf344b8`,
 and `lsblk` shows it beside the other partitions.
 
-Once HOMI owns the controller, xnvme fs reads the GPT itself and checks both
-of the GPT's checksums. xnvme fs fails with an error for a partition of any
+Once HOMI owns the controller, xnvme usfs reads the GPT itself and checks both
+of the GPT's checksums. xnvme usfs fails with an error for a partition of any
 other type, so a mistyped partition number does not format a partition that
-holds another file system. xnvme fs adds the partition's start to the LBA of
+holds another file system. xnvme usfs adds the partition's start to the LBA of
 every command.
 
-`mkfs.xnvme-fs` and `mount.xnvme-fs` are the program `xnvme-fs` installed
+`mkfs.xnvme-usfs` and `mount.xnvme-usfs` are the program `xnvme-usfs` installed
 under the names that `mkfs(8)` and `mount(8)` look for. Under those names the
 program takes the command lines that `mkfs(8)` and `mount(8)` pass:
 
 ```
-mkfs.xnvme-fs -L pool 0000:84:00.0/p2
-mount.xnvme-fs 0000:84:00.0/p2 /mnt/pool       # or: mount -t xnvme-fs ...
+mkfs.xnvme-usfs -L pool 0000:84:00.0/p2
+mount.xnvme-usfs 0000:84:00.0/p2 /mnt/pool       # or: mount -t xnvme-usfs ...
 umount /mnt/pool
 ```
 
-`mount.xnvme-fs` reads the pool's name and its other members from the
+`mount.xnvme-usfs` reads the pool's name and its other members from the
 superblock of the member it is given. It starts a server for the pool with
 the read-only view at the mount point, and returns once the view is mounted.
-The server logs to `/run/xnvme-fs/POOL.log` and stops when the view is
+The server logs to `/run/xnvme-usfs/POOL.log` and stops when the view is
 unmounted.
 
-xnvme fs does not change the other partitions of the drive. The kernel cannot
+xnvme usfs does not change the other partitions of the drive. The kernel cannot
 reach them while HOMI owns the controller, so the controller cannot be the
 one that holds the system's root file system. The same applies to any device
-that HOMI serves, local or behind NVMe/TCP or NVMe/RDMA: xnvme fs opens the
+that HOMI serves, local or behind NVMe/TCP or NVMe/RDMA: xnvme usfs opens the
 device it is given.
 
 ## Stripe sets
@@ -409,20 +409,20 @@ drives, and is given to HOMI once mdadm has stopped the set:
 ```
 mdadm --create /dev/md0 --level=0 --raid-devices=2 /dev/nvme0n1 /dev/nvme1n1
 mdadm --stop /dev/md0
-mkfs.xnvme-fs -L pool 0000:82:00.0+0000:83:00.0
+mkfs.xnvme-usfs -L pool 0000:82:00.0+0000:83:00.0
 ```
 
-xnvme fs reads md's superblock, format 1.2, from each drive. It checks the
+xnvme usfs reads md's superblock, format 1.2, from each drive. It checks the
 superblock's checksum and that all drives belong to one set, and orders the
 drives by their roles. It maps chunk c of the array to chunk c / N of drive
 c % N, as the kernel's md driver does. Each thread has a queue of its own on
 each drive, so a request that spans chunks has commands in flight on every
 drive it covers at once.
 
-xnvme fs fails with an error for a set that it cannot map exactly as md does:
+xnvme usfs fails with an error for a set that it cannot map exactly as md does:
 another RAID level, a reshape in progress, drives that differ in size after
 rounding to whole chunks, and any other md feature. With HOMI stopped, the
-kernel assembles the set again and reads the pool's bytes where xnvme fs
+kernel assembles the set again and reads the pool's bytes where xnvme usfs
 wrote them.
 
 The extent remains the unit of allocation, over members that may each be a
@@ -437,21 +437,21 @@ blocks also needs md's geometry, and both XFS and md may move blocks.
 
 ## Small appends and the page cache
 
-xnvme fs does direct I/O: every read and every write goes to the drive unless
+xnvme usfs does direct I/O: every read and every write goes to the drive unless
 the append buffer is enabled. An engine on a kernel file system uses the page
 cache by default, and the page cache hides the drive's latency from the
 engine. An engine that relies on the page cache does not cache that data
-itself. On xnvme fs the choice is explicit: the file layer buffers appends
+itself. On xnvme usfs the choice is explicit: the file layer buffers appends
 when asked to, and otherwise does not.
 
 The engines append to their logs in records that can be much smaller than a
 block. A kernel file system copies such an append into its page cache and
 returns. The drive receives the data at the next sync or when the kernel
-writes it back. xnvme fs has no page cache, so each append is a write to the
+writes it back. xnvme usfs has no page cache, so each append is a write to the
 drive: whole blocks from the block kept in memory, but still one command and
 its completion. A kernel file system also serves reads from the page cache.
 When a database fits in the host's memory, those reads need no command, while
-every read on xnvme fs that the engine's own cache does not serve is a command
+every read on xnvme usfs that the engine's own cache does not serve is a command
 to the drive.
 
 Small appends also amplify writes. Without the block kept in memory, an
@@ -461,8 +461,8 @@ the read but not the rewrite. Each record rewrites the whole 4 KiB block that
 holds it, so a block is written once per record until it is full. Buffering
 until a sync writes each block once.
 
-For writes, xnvme fs offers the one part of a page cache that a log needs.
-With `XNVME_FS_APPEND_BUFFER`, a file keeps its appends in memory and writes
+For writes, xnvme usfs offers the one part of a page cache that a log needs.
+With `XNVME_USFS_APPEND_BUFFER`, a file keeps its appends in memory and writes
 them at a sync, a truncate, the file's close, a write that reaches the block
 holding the file's end, or once they fill one command. Reads of the buffered
 appends are served from memory. Writes below the block holding the file's end
@@ -480,10 +480,10 @@ buffer pool, serves those.
 ## Memory and peer-to-peer
 
 The C API has three calls for memory other than the caller's.
-`xnvme_fs_dma_alloc()` returns DMA memory from HOMI's heap.
-`xnvme_fs_register_dmabuf()` registers memory given as a dma-buf, which holds
+`xnvme_usfs_dma_alloc()` returns DMA memory from HOMI's heap.
+`xnvme_usfs_register_dmabuf()` registers memory given as a dma-buf, which holds
 another device's memory or system memory, and the caller says which.
-`xnvme_fs_submit_direct()` reads whole blocks of a file into memory from
+`xnvme_usfs_submit_direct()` reads whole blocks of a file into memory from
 either call without the CPU accessing the bytes. Every other read and
 write goes through the DMA buffers of the thread's queue and the caller's
 host memory. DuckDB's own calls always use host buffers.
@@ -497,14 +497,14 @@ removes the mapping when the client unregisters the dma-buf or exits. The
 client must unregister before the driver frees the buffer, since the driver
 cannot revoke a dma-buf it has exported.
 
-`xnvme_fs_register_dmabuf()` returns `-ENOTSUP` when xnvme fs was built with
-an xNVMe that does not register dma-bufs. The commit of xNVMe that xnvme fs
+`xnvme_usfs_register_dmabuf()` returns `-ENOTSUP` when xnvme usfs was built with
+an xNVMe that does not register dma-bufs. The commit of xNVMe that xnvme usfs
 builds against registers them, with `xnvme_buf_register_dmabuf()`.
 
 ## The library and the programs
 
 The library under `lib/` does not depend on an engine and has everything an
-adapter needs: a session with the `xnvme fs serve` of a pool, the members
+adapter needs: a session with the `xnvme usfs serve` of a pool, the members
 that the session opened, and files that are shared by every handle a process
 has on one name.
 
@@ -515,7 +515,7 @@ range that spans members has commands in flight on all of them, and then
 returns. The thread that submitted the request reaps it with `Poll`, which
 does not wait, or with `Wait`. The library has no background thread for I/O,
 and the queues take no lock. `File::Read` and `File::Write` are `Submit`
-followed by `Wait`. `libxnvme_fs.h` offers the same interface to C, as
+followed by `Wait`. `libxnvme_usfs.h` offers the same interface to C, as
 POSIX-like calls that return a negative errno.
 
 A member is driven with NVM read, write and flush commands in whole blocks. A
@@ -525,26 +525,26 @@ and terminated when the thread exits. A queue holds 32 commands of at most
 256 KiB, each with a buffer of DMA memory, so a request larger than one
 command has all of its commands in flight at once.
 
-`xnvme fs` is the program `xnvme-fs`, which the meson project at the top of
-the repository builds. `xnvme fs mkfs --pool NAME --member MEMBER...
---homi-id N` formats a pool. `xnvme fs serve` serves the pool on
-`/run/xnvme-fs/NAME.sock`, or on the path that `--socket` names. `xnvme fs
+`xnvme usfs` is the program `xnvme-usfs`, which the meson project at the top of
+the repository builds. `xnvme usfs mkfs --pool NAME --member MEMBER...
+--homi-id N` formats a pool. `xnvme usfs serve` serves the pool on
+`/run/xnvme-usfs/NAME.sock`, or on the path that `--socket` names. `xnvme usfs
 info` prints the pool's superblock and table.
 
-`xnvme fs serve` and `xnvme fs mkfs` lock each drive of each member through a
+`xnvme usfs serve` and `xnvme usfs mkfs` lock each drive of each member through a
 file named for the drive under `/run/lock`, so two processes cannot format or
-serve one controller at the same time. `xnvme fs serve` handles one request
+serve one controller at the same time. `xnvme usfs serve` handles one request
 at a time, table writes included. It exits when a table write fails for a
 reason other than a full table slot, since its memory and the drive then
 disagree and the drive is authoritative.
 
-`xnvme-fs-bench` drives the library as the engines do, synchronously or with
+`xnvme-usfs-bench` drives the library as the engines do, synchronously or with
 a chosen number of requests in flight. With `--verify`, it writes each
 sector's own file offset into the sector and checks the offset on reads.
 
 ### Tracing
 
-With `XNVME_FS_TRACE` naming a file, the library appends one line to the file
+With `XNVME_USFS_TRACE` naming a file, the library appends one line to the file
 for every operation an engine requests, through either adapter: open, read,
 write, an asynchronous read or write submitted, sync, truncate, size, close,
 stat, list, mkdir, rmdir, remove and rename, and the lease and commit
@@ -559,37 +559,37 @@ section gives the design decisions.
 
 ### DuckDB
 
-The extension finds the socket through the setting `xnvme_fs_socket_dir`,
-which defaults to `XNVME_FS_SOCKET_DIR` and then to `/run/xnvme-fs`. The
-extension opens the members that `xnvme fs serve` names, through uPCIe by
+The extension finds the socket through the setting `xnvme_usfs_socket_dir`,
+which defaults to `XNVME_USFS_SOCKET_DIR` and then to `/run/xnvme-usfs`. The
+extension opens the members that `xnvme usfs serve` names, through uPCIe by
 default. A member is a controller named by its PCI address and owned by
-`xnvme homi serve`. Every process that uses the pool, `xnvme fs serve`,
-`xnvme fs mkfs` and each DuckDB, opens the controller as a client of that
-HOMI server, with `--homi-id` or the setting `xnvme_fs_homi_id` (default
-`XNVME_FS_HOMI_ID`).
+`xnvme homi serve`. Every process that uses the pool, `xnvme usfs serve`,
+`xnvme usfs mkfs` and each DuckDB, opens the controller as a client of that
+HOMI server, with `--homi-id` or the setting `xnvme_usfs_homi_id` (default
+`XNVME_USFS_HOMI_ID`).
 
 DuckDB's storage layer opens files at points where the settings are not
 available, so the extension keeps one session per pool per process and reuses
-it. The table function `xnvme_fs_pool_info(name)` reports a pool's members,
+it. The table function `xnvme_usfs_pool_info(name)` reports a pool's members,
 extents and generation.
 
 ### RocksDB
 
 The RocksDB plugin, in `adapters/rocksdb`, implements RocksDB's `FileSystem`
-on the same library. RocksDB selects it by URI as `xnvme-fs://<pool>`
-(`db_bench --fs_uri=xnvme-fs://pool0`), and RocksDB's paths name files in the
+on the same library. RocksDB selects it by URI as `xnvme-usfs://<pool>`
+(`db_bench --fs_uri=xnvme-usfs://pool0`), and RocksDB's paths name files in the
 pool.
 
 The plugin is built into RocksDB, which is pinned at v11.8.0 in
 `adapters/third_party/rocksdb`. `make rocksdb` links the directory into
-RocksDB's source tree as `plugin/xnvme_fs`. The plugin's `CMakeLists.txt`
+RocksDB's source tree as `plugin/xnvme_usfs`. The plugin's `CMakeLists.txt`
 names the source, the include path and the libraries that pkg-config gives
-for `libxnvme-fs`, and its `xnvme_fs.mk` names the registration function.
+for `libxnvme-usfs`, and its `xnvme_usfs.mk` names the registration function.
 
 `MultiRead` has every read of a batch in flight at once. `ReadAsync` and
 `Poll` pass the library's requests to RocksDB. A directory's `Fsync` does
 nothing, since a file's commit, a rename and a removal each reach the drive
-before they return. `LockFile` keeps the lock file open, which `xnvme fs
+before they return. `LockFile` keeps the lock file open, which `xnvme usfs
 serve` allows one client to do at a time, and fails a second lock within the
 process, as RocksDB's POSIX file system does.
 
@@ -604,20 +604,20 @@ CI needs no NVMe hardware. A QEMU guest on GitHub's runners has emulated NVMe
 controllers, bound to vfio-pci and owned by HOMI, and the extension, the
 layout and the I/O path all run on them.
 
-The cijoe workflow `xnvme-fs-guest`, which CI runs after the build, boots a
+The cijoe workflow `xnvme-usfs-guest`, which CI runs after the build, boots a
 QEMU guest with an IOMMU and two emulated NVMe controllers bound to vfio-pci,
 and starts `xnvme homi serve` on them. It then runs each suite as a step, on
 a pool of both controllers:
 
-* DuckDB's sqllogictests with the database and `temp_directory` on xnvme fs,
-  beside `xnvme fs serve`. One of them runs TPC-H at scale factor 1 against
+* DuckDB's sqllogictests with the database and `temp_directory` on xnvme usfs,
+  beside `xnvme usfs serve`. One of them runs TPC-H at scale factor 1 against
   DuckDB's reference answers, with a `memory_limit` small enough that DuckDB
   spills.
 * DuckDB's storage tests
 * the test of the writes behind
-* `xnvme-fs-bench` with `--verify`, as a correctness check
+* `xnvme-usfs-bench` with `--verify`, as a correctness check
 * RocksDB's file system conformance tests, its basic database tests and
-  `db_bench`, with `TEST_FS_URI=xnvme-fs://ci`
+  `db_bench`, with `TEST_FS_URI=xnvme-usfs://ci`
 * a DuckDB and a RocksDB instance on one pool at the same time
 * the trace: the step `test_trace` traces DuckDB through TPC-H at scale
   factor 1 and RocksDB through `db_bench`, and prints for each engine the
@@ -626,15 +626,15 @@ a pool of both controllers:
 The workflow then binds the controllers to the kernel's nvme driver and runs
 the test of the writes behind, the benchmark, RocksDB's tests and the two
 engines on one pool again, through each kernel backend. The same targets run
-on any host with `XNVME_FS_MEMBER` and `XNVME_FS_HOMI_ID` set. They overwrite
+on any host with `XNVME_USFS_MEMBER` and `XNVME_USFS_HOMI_ID` set. They overwrite
 the controllers.
 
 The guest suites also run without GitHub.
-`cijoe/workflows/xnvme-fs-build.yaml` with `configs/local.toml` builds the
-tree: the step `xnvme_fs_build` copies the checkouts of xNVMe and of this
-repository to the machine it targets and builds xNVMe, xnvme fs, the
-extension, `xnvme-fs-bench` and a Release `db_bench` there.
-`xnvme-fs-guest.yaml` then runs every suite in the QEMU guest as CI does. The
+`cijoe/workflows/xnvme-usfs-build.yaml` with `configs/local.toml` builds the
+tree: the step `xnvme_usfs_build` copies the checkouts of xNVMe and of this
+repository to the machine it targets and builds xNVMe, xnvme usfs, the
+extension, `xnvme-usfs-bench` and a Release `db_bench` there.
+`xnvme-usfs-guest.yaml` then runs every suite in the QEMU guest as CI does. The
 guest needs KVM, which under WSL2 needs nested virtualization.
 
 The suites of the file system itself are `cijoe/tests/test_fs.py`. They cover
@@ -648,15 +648,15 @@ four controllers and root in the guest. No workflow and no CI job runs it.
 The DuckDB extension is built with DuckDB's extension template and CI tools,
 against a pinned DuckDB release, with xNVMe and its uPCIe backend as a
 dependency. Building DuckDB takes long. CI builds it, and the cijoe workflow
-`xnvme-fs-build` builds it on a host of the user's choice.
+`xnvme-usfs-build` builds it on a host of the user's choice.
 
 The pins are git submodules under `adapters`: `duckdb` at v2.0.0,
 `extension-ci-tools` on its branch `v2.0-cyanoptera`, and
-`third_party/rocksdb`. The adapters find `libxnvme-fs` with pkg-config, as
+`third_party/rocksdb`. The adapters find `libxnvme-usfs` with pkg-config, as
 the meson project at the top of the repository installs it into the prefix of
 an xNVMe with uPCIe and HOMI. When `cmake -S adapters` is run on its own, not
 from DuckDB's build, it builds only the target that needs no DuckDB,
-`xnvme-fs-bench`.
+`xnvme-usfs-bench`.
 
 ## What is not implemented
 
@@ -665,21 +665,21 @@ The design names the following, and the code does not have them:
 * read-ahead for scans, larger stripe-aligned spill writes, and asynchronous
   checkpoint writes
 * a wait mode that sleeps until the kernel wakes the thread on the kernel
-  backends, which would be selected like `XNVME_FS_POLL_MODE` and not by
+  backends, which would be selected like `XNVME_USFS_POLL_MODE` and not by
   backend
 * queues shared between threads, or multiplexed by HOMI, to lift the limit on
   the number of threads
 * a scan process on an accelerator as a further HOMI client on the same
-  controllers. `xnvme_fs_register_dmabuf()` and `xnvme_fs_submit_direct()`
+  controllers. `xnvme_usfs_register_dmabuf()` and `xnvme_usfs_submit_direct()`
   are the interface such a process would use; this repository has no such
   process.
 * a topology table that pairs each accelerator with the drives under its PCIe
   switch or root port, so that an accelerator reads only the extents on those
   drives
-* an xnvme fs backend in xal. The requests it would use, index, watch and
+* an xnvme usfs backend in xal. The requests it would use, index, watch and
   release, are in the server and in `Client` of `lib/protocol.hpp`. The C
   interface does not offer them. xal's extents would also need to name the
   member they lie on, or its reads would have to go through the striping of
-  xnvme fs.
+  xnvme usfs.
 * restricting a client to the extents it has leased
 * a writable view

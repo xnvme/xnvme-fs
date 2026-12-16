@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: BSD-3-Clause
 ---
 doc: |
-  Trace the operations that DuckDB and RocksDB request of xnvme fs, in the QEMU guest of
-  workflows/xnvme-fs-guest.yaml.
+  Trace the operations that DuckDB and RocksDB request of xnvme usfs, in the QEMU guest of
+  workflows/xnvme-usfs-guest.yaml.
 
   The workflow runs the trace suite alone, and builds the table of I/O patterns from the traces. The operations an
   engine requests do not depend on the device, so the trace needs no drive, only the guest's emulated controllers.
-  Build first with workflows/xnvme-fs-build.yaml, then run:
+  Build first with workflows/xnvme-usfs-build.yaml, then run:
 
-    XNVME_FS_GUEST_ROOT=... XNVME_FS_TREE=... \
-      cijoe workflows/xnvme-fs-trace.yaml -c configs/qemu-guest.toml -o cijoe-output --skip-report
+    XNVME_USFS_GUEST_ROOT=... XNVME_USFS_TREE=... \
+      cijoe workflows/xnvme-usfs-trace.yaml -c configs/qemu-guest.toml -o cijoe-output --skip-report
     cijoe -o cijoe-output --archive
 
   The second command runs no step. It moves the output of the run to cijoe-archive/ beside cijoe-output.
@@ -42,21 +42,21 @@ steps:
   uses: linux.sysinfo
 
 - name: prepare
-  uses: xnvme_fs_guest_prepare
+  uses: xnvme_usfs_guest_prepare
 
 - name: homi_start
-  uses: xnvme_fs_homi
+  uses: xnvme_usfs_homi
 
 - name: trace
-  uses: xnvme_fs_test
+  uses: xnvme_usfs_test
   with:
     suite: trace
 
 - name: patterns
-  uses: xnvme_fs_trace_patterns
+  uses: xnvme_usfs_trace_patterns
 
 - name: homi_stop
-  uses: xnvme_fs_homi
+  uses: xnvme_usfs_homi
   with:
     action: stop
 

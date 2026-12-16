@@ -1,0 +1,37 @@
+{
+	global:
+
+		# libxnvme_usfs.h
+		xnvme_usfs_errmsg;
+		xnvme_usfs_connect;
+		xnvme_usfs_disconnect;
+		xnvme_usfs_open;
+		xnvme_usfs_close;
+		xnvme_usfs_size;
+		xnvme_usfs_pread;
+		xnvme_usfs_pwrite;
+		xnvme_usfs_fsync;
+		xnvme_usfs_ftruncate;
+		xnvme_usfs_stat;
+		xnvme_usfs_list;
+		xnvme_usfs_mkdir;
+		xnvme_usfs_rmdir;
+		xnvme_usfs_remove;
+		xnvme_usfs_rename;
+		xnvme_usfs_info;
+		xnvme_usfs_members;
+		xnvme_usfs_req_new;
+		xnvme_usfs_req_free;
+		xnvme_usfs_submit;
+		xnvme_usfs_block_size;
+		xnvme_usfs_dma_alloc;
+		xnvme_usfs_dma_free;
+		xnvme_usfs_register_dmabuf;
+		xnvme_usfs_unregister_dmabuf;
+		xnvme_usfs_submit_direct;
+		xnvme_usfs_poll;
+		xnvme_usfs_wait;
+
+	local:
+		*;
+};

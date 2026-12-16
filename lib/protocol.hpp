@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 constexpr uint32_t PROTOCOL_VERSION = 1;
 constexpr uint32_t MAX_FRAME = 64U << 20;
@@ -173,4 +173,4 @@ private:
 	Hello hello;
 };
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

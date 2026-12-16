@@ -1,26 +1,26 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Configuration for building xNVMe, xnvme fs and the adapters on this machine. Run workflows/xnvme-fs-build.yaml
-# with this file, then workflows/xnvme-fs-guest.yaml with qemu-guest.toml and the same XNVME_FS_TREE.
+# Configuration for building xNVMe, xnvme usfs and the adapters on this machine. Run workflows/xnvme-usfs-build.yaml
+# with this file, then workflows/xnvme-usfs-guest.yaml with qemu-guest.toml and the same XNVME_USFS_TREE.
 
-[xnvme_fs]
-# xnvme_fs_build builds in this directory, which gets the install prefix of xNVMe and xnvme fs and the adapters'
+[xnvme_usfs]
+# xnvme_usfs_build builds in this directory, which gets the install prefix of xNVMe and xnvme usfs and the adapters'
 # tree. It must be local storage with room for a DuckDB build and a RocksDB build.
-tree = "{{ local.env.XNVME_FS_TREE }}"
+tree = "{{ local.env.XNVME_USFS_TREE }}"
 
-[xnvme_fs.source]
+[xnvme_usfs.source]
 # The xNVMe checkout to build. It must be at the commit of safl/xnvme's wip that
-# .github/workflows/verify-emulated.yml pins. xnvme fs and the adapters are built from the checkout that holds
+# .github/workflows/verify-emulated.yml pins. xnvme usfs and the adapters are built from the checkout that holds
 # this file.
-xnvme = "{{ local.env.get('XNVME_FS_XNVME', local.env.HOME + '/git/xnvme') }}"
+xnvme = "{{ local.env.get('XNVME_USFS_XNVME', local.env.HOME + '/git/xnvme') }}"
 
-[xnvme_fs.build]
-# The make targets of the adapters. workflows/xnvme-fs-guest.yaml needs DuckDB with its tests, 'release', and the
+[xnvme_usfs.build]
+# The make targets of the adapters. workflows/xnvme-usfs-guest.yaml needs DuckDB with its tests, 'release', and the
 # Debug build of RocksDB with its tests, 'rocksdb'.
-targets = "{{ local.env.get('XNVME_FS_TARGETS', 'release rocksdb') }}"
+targets = "{{ local.env.get('XNVME_USFS_TARGETS', 'release rocksdb') }}"
 # The directory of ccache, kept between builds. The builds use no ccache when this is empty.
-ccache = "{{ local.env.get('XNVME_FS_CCACHE', '') }}"
+ccache = "{{ local.env.get('XNVME_USFS_CCACHE', '') }}"
 # The guest runs the binaries this machine builds. xNVMe links ISA-L when its build finds it, and the guest image
 # has no ISA-L.
 xnvme_options = "-Dwith-isal=disabled"

@@ -15,7 +15,7 @@
 #include <iterator>
 #include <map>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 Server::Server(std::unique_ptr<Pool> pool_p) : pool(std::move(pool_p)), sb(pool->Super()) {
 	for (size_t m = 0; m < pool->MemberCount(); m++) {
@@ -33,7 +33,7 @@ Server::Server(std::unique_ptr<Pool> pool_p) : pool(std::move(pool_p)), sb(pool-
 			auto m = ExtentMember(x);
 			auto i = ExtentIndex(x);
 			if (m >= used.size() || i >= used[m].size() || used[m][i]) {
-				Fail(EINVAL, "xnvme fs: the extent map of '%s' names extent %u:%llu, which is out of range or taken",
+				Fail(EINVAL, "xnvme usfs: the extent map of '%s' names extent %u:%llu, which is out of range or taken",
 				     e.name.c_str(), m, (unsigned long long)i);
 			}
 			used[m][i] = true;
@@ -96,7 +96,7 @@ std::vector<ExtentAddr> Server::Allocate(uint64_t count) {
 		total += n;
 	}
 	if (count > total) {
-		Fail(ENOSPC, "xnvme fs: pool '%s' has %llu free extents, %llu asked for", sb.pool_name.c_str(),
+		Fail(ENOSPC, "xnvme usfs: pool '%s' has %llu free extents, %llu asked for", sb.pool_name.c_str(),
 		     (unsigned long long)total, (unsigned long long)count);
 	}
 	std::vector<ExtentAddr> out;
@@ -203,7 +203,7 @@ void Server::FinishUnlink(const std::shared_ptr<ServedFile> &file) {
 
 void Server::CheckOwner(const ServedFile &file, int fd) {
 	if (file.owner != -1 && file.owner != fd) {
-		Fail(EBUSY, "xnvme fs: '%s' is open in another client", file.name.c_str());
+		Fail(EBUSY, "xnvme usfs: '%s' is open in another client", file.name.c_str());
 	}
 }
 
@@ -234,7 +234,7 @@ void Server::WriteTable() {
 			throw;
 		}
 		// Memory and drive now disagree on what is committed; restarting from the drive is the only safe course.
-		fprintf(stderr, "xnvme-fs: committing the extent map table failed, exiting: %s\n", err.what());
+		fprintf(stderr, "xnvme-usfs: committing the extent map table failed, exiting: %s\n", err.what());
 		exit(2);
 	}
 	generation = t.generation;
@@ -251,7 +251,7 @@ void Server::Connect(int fd) {
 std::shared_ptr<ServedFile> Server::HandleOf(Conn &conn, uint64_t handle) {
 	auto it = conn.handles.find(handle);
 	if (it == conn.handles.end()) {
-		Fail(EBADF, "xnvme fs: no open handle %llu", (unsigned long long)handle);
+		Fail(EBADF, "xnvme usfs: no open handle %llu", (unsigned long long)handle);
 	}
 	return it->second;
 }
@@ -274,7 +274,7 @@ void Server::Disconnect(int fd) {
 	}
 	auto &conn = it->second;
 	if (trace) {
-		fprintf(stderr, "xnvme-fs: [%d] disconnect with %zu handles\n", fd, conn.handles.size());
+		fprintf(stderr, "xnvme-usfs: [%d] disconnect with %zu handles\n", fd, conn.handles.size());
 	}
 	while (!conn.handles.empty()) {
 		CloseHandle(conn, conn.handles.begin()->first);
@@ -298,11 +298,11 @@ std::vector<uint8_t> Server::Handle(int fd, const std::vector<uint8_t> &request)
 		Reader r(request.data(), request.size());
 		Dispatch(fd, conns.at(fd), r, w);
 		if (trace && !note.empty()) {
-			fprintf(stderr, "xnvme-fs: [%d] %s\n", fd, note.c_str());
+			fprintf(stderr, "xnvme-usfs: [%d] %s\n", fd, note.c_str());
 		}
 	} catch (Error &err) {
 		if (trace) {
-			fprintf(stderr, "xnvme-fs: [%d] failed: %s\n", fd, err.what());
+			fprintf(stderr, "xnvme-usfs: [%d] failed: %s\n", fd, err.what());
 		}
 		Writer e;
 		e.I32(err.Code() ? err.Code() : EIO);
@@ -311,7 +311,7 @@ std::vector<uint8_t> Server::Handle(int fd, const std::vector<uint8_t> &request)
 	} catch (std::exception &err) {
 		Writer e;
 		e.I32(EIO);
-		e.Str(std::string("xnvme-fs: ") + err.what());
+		e.Str(std::string("xnvme-usfs: ") + err.what());
 		return e.buf;
 	}
 	if (deferred) {
@@ -323,17 +323,17 @@ std::vector<uint8_t> Server::Handle(int fd, const std::vector<uint8_t> &request)
 void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 	auto op = Op(r.U8());
 	if (op != Op::HELLO && !conn.hello) {
-		Fail(EPROTO, "xnvme fs: a client says hello first");
+		Fail(EPROTO, "xnvme usfs: a client says hello first");
 	}
 	switch (op) {
 	case Op::HELLO: {
 		auto version = r.U32();
 		auto name = r.Str();
 		if (version != PROTOCOL_VERSION) {
-			Fail(EPROTO, "xnvme fs: client speaks protocol %u, the server speaks %u", version, PROTOCOL_VERSION);
+			Fail(EPROTO, "xnvme usfs: client speaks protocol %u, the server speaks %u", version, PROTOCOL_VERSION);
 		}
 		if (name != sb.pool_name) {
-			Fail(ENOENT, "xnvme fs: this server serves pool '%s', not '%s'", sb.pool_name.c_str(), name.c_str());
+			Fail(ENOENT, "xnvme usfs: this server serves pool '%s', not '%s'", sb.pool_name.c_str(), name.c_str());
 		}
 		conn.hello = true;
 		w.U64(sb.extent_size);
@@ -349,13 +349,13 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto flags = r.U32();
 		ValidateName(name);
 		if (IsDirectory(name)) {
-			Fail(EISDIR, "xnvme fs: '%s' is a directory", name.c_str());
+			Fail(EISDIR, "xnvme usfs: '%s' is a directory", name.c_str());
 		}
 		auto it = files.find(name);
 		std::shared_ptr<ServedFile> file;
 		if (it == files.end()) {
 			if (!(flags & OPEN_CREATE)) {
-				Fail(ENOENT, "xnvme fs: no file '%s'", name.c_str());
+				Fail(ENOENT, "xnvme usfs: no file '%s'", name.c_str());
 			}
 			file = std::make_shared<ServedFile>();
 			file->name = name;
@@ -364,7 +364,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		} else {
 			file = it->second;
 			if ((flags & OPEN_CREATE) && (flags & OPEN_EXCLUSIVE)) {
-				Fail(EEXIST, "xnvme fs: '%s' exists", name.c_str());
+				Fail(EEXIST, "xnvme usfs: '%s' exists", name.c_str());
 			}
 			CheckOwner(*file, fd);
 		}
@@ -402,7 +402,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto file = HandleOf(conn, r.U64());
 		auto count = r.U32();
 		if (count == 0 || count > MAX_LEASE) {
-			Fail(EINVAL, "xnvme fs: a lease is 1 to %u extents", MAX_LEASE);
+			Fail(EINVAL, "xnvme usfs: a lease is 1 to %u extents", MAX_LEASE);
 		}
 		auto got = Allocate(count);
 		// A leased extent still holds the data of the file that had it before. The server zeroes it, so that a range of
@@ -466,7 +466,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 	case Op::LIST: {
 		auto dir = r.Str();
 		if (!IsDirectory(dir)) {
-			Fail(ENOENT, "xnvme fs: no directory '%s'", dir.c_str());
+			Fail(ENOENT, "xnvme usfs: no directory '%s'", dir.c_str());
 		}
 		auto offset = r.U64();
 		auto max = std::min(r.U32(), MAX_LIST);
@@ -490,7 +490,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto name = r.Str();
 		ValidateName(name);
 		if (files.count(name)) {
-			Fail(EEXIST, "xnvme fs: '%s' is a file", name.c_str());
+			Fail(EEXIST, "xnvme usfs: '%s' is a file", name.c_str());
 		}
 		if (!dirs.count(name)) {
 			dirs.insert(name);
@@ -504,10 +504,10 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto name = r.Str();
 		ValidateName(name);
 		if (files.count(name)) {
-			Fail(ENOTDIR, "xnvme fs: '%s' is a file", name.c_str());
+			Fail(ENOTDIR, "xnvme usfs: '%s' is a file", name.c_str());
 		}
 		if (!IsDirectory(name)) {
-			Fail(ENOENT, "xnvme fs: no directory '%s'", name.c_str());
+			Fail(ENOENT, "xnvme usfs: no directory '%s'", name.c_str());
 		}
 		auto prefix = name + "/";
 		std::vector<std::shared_ptr<ServedFile>> doomed;
@@ -535,7 +535,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto name = r.Str();
 		auto it = files.find(name);
 		if (it == files.end()) {
-			Fail(IsDirectory(name) ? EISDIR : ENOENT, "xnvme fs: no file '%s'", name.c_str());
+			Fail(IsDirectory(name) ? EISDIR : ENOENT, "xnvme usfs: no file '%s'", name.c_str());
 		}
 		auto file = it->second;
 		CheckOwner(*file, fd);
@@ -555,7 +555,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		ValidateName(to);
 		auto it = files.find(from);
 		if (it == files.end()) {
-			Fail(IsDirectory(from) ? ENOTSUP : ENOENT, "xnvme fs: no file '%s' to rename", from.c_str());
+			Fail(IsDirectory(from) ? ENOTSUP : ENOENT, "xnvme usfs: no file '%s' to rename", from.c_str());
 		}
 		auto file = it->second;
 		CheckOwner(*file, fd);
@@ -563,7 +563,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 			return;
 		}
 		if (IsDirectory(to)) {
-			Fail(EISDIR, "xnvme fs: '%s' is a directory", to.c_str());
+			Fail(EISDIR, "xnvme usfs: '%s' is a directory", to.c_str());
 		}
 		std::shared_ptr<ServedFile> target;
 		auto t = files.find(to);
@@ -642,7 +642,7 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto id = r.U64();
 		auto it = read_leases.find(id);
 		if (it == read_leases.end() || it->second.fd != fd) {
-			Fail(EINVAL, "xnvme fs: no read lease %llu on this connection", (unsigned long long)id);
+			Fail(EINVAL, "xnvme usfs: no read lease %llu on this connection", (unsigned long long)id);
 		}
 		if (it->second.version < index_version) {
 			w.U64(index_version);
@@ -656,14 +656,14 @@ void Server::Dispatch(int fd, Conn &conn, Reader &r, Writer &w) {
 		auto id = r.U64();
 		auto it = read_leases.find(id);
 		if (it == read_leases.end() || it->second.fd != fd) {
-			Fail(EINVAL, "xnvme fs: no read lease %llu on this connection", (unsigned long long)id);
+			Fail(EINVAL, "xnvme usfs: no read lease %llu on this connection", (unsigned long long)id);
 		}
 		read_leases.erase(it);
 		FreeHeld();
 		return;
 	}
 	}
-	Fail(EPROTO, "xnvme fs: unknown request %u", unsigned(op));
+	Fail(EPROTO, "xnvme usfs: unknown request %u", unsigned(op));
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

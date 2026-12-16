@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-class XnvmeFsExtension : public Extension {
+class XnvmeUsfsExtension : public Extension {
 public:
 	void Load(ExtensionLoader &loader) override;
 	std::string Name() override;

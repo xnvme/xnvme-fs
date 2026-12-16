@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Leases and commits
 
-`xnvme fs serve` keeps the pool's metadata in memory and is the only process
+`xnvme usfs serve` keeps the pool's metadata in memory and is the only process
 that changes the metadata. A client keeps a copy of the map of each file it
 has open. The client extends the map by leasing extents from the server, and
 makes the file's size and map durable by committing them. The server writes
@@ -27,12 +27,12 @@ closes its last handle on the file. While a file has an owner, an `OPEN`,
 and so does an `RMDIR` of a directory that contains the file. One file is
 therefore read and written by one client process at a time.
 
-Within a process, `libxnvme-fs` keeps one open file for each name, and every
-`xnvme_fs_open()` of that name returns a handle to that open file. The server
+Within a process, `libxnvme-usfs` keeps one open file for each name, and every
+`xnvme_usfs_open()` of that name returns a handle to that open file. The server
 sees one handle, and the handles in the process share one size and one map. An
-`xnvme_fs_open()` of a name that the process has open fails with `EEXIST` when
-given `XNVME_FS_O_CREATE` and `XNVME_FS_O_EXCL`, and truncates the shared file
-when given `XNVME_FS_O_TRUNC`.
+`xnvme_usfs_open()` of a name that the process has open fails with `EEXIST` when
+given `XNVME_USFS_O_CREATE` and `XNVME_USFS_O_EXCL`, and truncates the shared file
+when given `XNVME_USFS_O_TRUNC`.
 
 ## Leasing extents
 
@@ -52,24 +52,24 @@ files it has open.
 
 A file has three sizes:
 
-* The size in the process that has the file open. `xnvme_fs_size()` returns
+* The size in the process that has the file open. `xnvme_usfs_size()` returns
   this size, which includes the appends buffered in memory.
 * The size that the server last received, in the file's last `COMMIT`,
   `TRUNCATE` or `CLOSE`. The creation of a file and an `OPEN` with the
   truncate flag set this size to 0. Other processes see this size through
-  `xnvme_fs_stat()`, `xnvme_fs_list()`, the index and the view.
+  `xnvme_usfs_stat()`, `xnvme_usfs_list()`, the index and the view.
 * The durable size, which the table stores. A `COMMIT` sets the durable size,
   and a `TRUNCATE` to a smaller size reduces it.
 
-`xnvme_fs_stat()` and `xnvme_fs_list()` return the first size for a file that
+`xnvme_usfs_stat()` and `xnvme_usfs_list()` return the first size for a file that
 the calling process has open, and the second size for any other file.
 
 ## Sync and commit
 
-`xnvme_fs_fsync()` first writes the appends that the file buffers in memory.
-When the file has changed since its last sync, `xnvme_fs_fsync()` then sends
+`xnvme_usfs_fsync()` first writes the appends that the file buffers in memory.
+When the file has changed since its last sync, `xnvme_usfs_fsync()` then sends
 the NVMe Flush command to every drive of every member of the pool and waits
-for the flushes to complete. `xnvme_fs_fsync()` sends `COMMIT` with the file's
+for the flushes to complete. `xnvme_usfs_fsync()` sends `COMMIT` with the file's
 size only after that, so the data is on the drives before the server writes a
 table that refers to the data.
 
@@ -123,12 +123,12 @@ not write the table, and the server does not write the table when it stops.
 
 ## Truncate
 
-`xnvme_fs_ftruncate()` first writes the appends that the file buffers in
+`xnvme_usfs_ftruncate()` first writes the appends that the file buffers in
 memory. When the new size is smaller than the old size and lies inside an
-extent of the file, not on an extent boundary, `xnvme_fs_ftruncate()` writes
+extent of the file, not on an extent boundary, `xnvme_usfs_ftruncate()` writes
 zeros from the new size to the end of that extent or to the old size,
 whichever comes first. A later write past the new end therefore leaves zeros
-between the new end and the range written. `xnvme_fs_ftruncate()` then sends
+between the new end and the range written. `xnvme_usfs_ftruncate()` then sends
 `TRUNCATE` and removes the extents past the new size from the client's map.
 
 The server removes the same extents from its copy of the map, sets the size,
@@ -147,7 +147,7 @@ that case.
 
 ## Close
 
-When a process closes its last handle on a file, `libxnvme-fs` writes the
+When a process closes its last handle on a file, `libxnvme-usfs` writes the
 appends that the file buffers in memory and sends `CLOSE` with the file's
 size. The server stores the size. When the connection has no handle left on
 the file, the server removes the extents past that size from the file's map,

@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# DuckDB and RocksDB on the pool "ci" that 'xnvme fs serve' serves, at once, as with-xnvme-fs.sh starts it: db_bench fills
+# DuckDB and RocksDB on the pool "ci" that 'xnvme usfs serve' serves, at once, as with-xnvme-usfs.sh starts it: db_bench fills
 # a database under /rocksdb while DuckDB loads and checkpoints a table under /duckdb, round after round, until
 # db_bench is done. Each engine then reopens its own database and checks it: RocksDB every checksum, DuckDB the
 # rows of every round. Built by make and make rocksdb.
@@ -11,14 +11,14 @@ set -eu
 
 DUCKDB=${DUCKDB:-build/release/duckdb}
 ROCKSDB=${ROCKSDB:-build/rocksdb}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xnvme-fs-two.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xnvme-usfs-two.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 duck() {
-	"$DUCKDB" -noheader -list -c "LOAD xnvme_fs; ATTACH 'xnvme-fs://ci/duckdb/two.db' AS d; $1"
+	"$DUCKDB" -noheader -list -c "LOAD xnvme_usfs; ATTACH 'xnvme-usfs://ci/duckdb/two.db' AS d; $1"
 }
 
-"$ROCKSDB/db_bench" --fs_uri=xnvme-fs://ci --db=/rocksdb/two --compression_type=none --num=20000 --threads=2 \
+"$ROCKSDB/db_bench" --fs_uri=xnvme-usfs://ci --db=/rocksdb/two --compression_type=none --num=20000 --threads=2 \
 	--benchmarks=fillrandom --verify_checksum=true >"$work/db_bench.log" 2>&1 &
 bench=$!
 
@@ -37,7 +37,7 @@ if [ "$rc" -ne 0 ]; then
 fi
 
 # Two threads of random keys cover about 1 - e^-2, 86%, of the key space; far fewer found means lost writes
-found=$("$ROCKSDB/db_bench" --fs_uri=xnvme-fs://ci --db=/rocksdb/two --compression_type=none --num=20000 \
+found=$("$ROCKSDB/db_bench" --fs_uri=xnvme-usfs://ci --db=/rocksdb/two --compression_type=none --num=20000 \
 	--use_existing_db=1 --benchmarks=verifychecksum,readrandom | sed -n 's/.*(\([0-9]*\) of 20000 found).*/\1/p')
 if [ -z "$found" ] || [ "$found" -lt 16000 ]; then
 	echo "two-engines.sh: the reopened RocksDB found '$found' of 20000 keys" >&2
@@ -52,7 +52,7 @@ if [ "$got" != "$want" ]; then
 fi
 
 # One namespace: DuckDB sees RocksDB's CURRENT in the pool beside its own database
-seen=$(duck "SELECT count(*) FROM glob('xnvme-fs://ci/rocksdb/two/CURRENT');")
+seen=$(duck "SELECT count(*) FROM glob('xnvme-usfs://ci/rocksdb/two/CURRENT');")
 if [ "$seen" != "1" ]; then
 	echo "two-engines.sh: DuckDB does not see RocksDB's CURRENT in the pool" >&2
 	exit 1

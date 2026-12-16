@@ -4,27 +4,27 @@
 
 #pragma once
 
-#include "xnvme_fs.hpp"
+#include "xnvme_usfs.hpp"
 #include "duckdb.hpp"
 #include "duckdb/common/file_opener.hpp"
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
-//! The process's session with a pool's server, made on first use. The opener carries xnvme_fs_socket_dir,
-//! xnvme_fs_backend and xnvme_fs_homi_id; DuckDB's storage opens files without one, and those reuse the pool's session
-//! or the defaults.
+//! The process's session with a pool's server, made on first use. The opener carries xnvme_usfs_socket_dir,
+//! xnvme_usfs_backend and xnvme_usfs_homi_id; DuckDB's storage opens files without one, and those reuse the pool's
+//! session or the defaults.
 std::shared_ptr<::xnvme::fs::Session> GetSession(const string &pool, optional_ptr<FileOpener> opener);
 
-//! A failed call of xnvme fs as the DuckDB exception DuckDB expects for its errno.
+//! A failed call of xnvme usfs as the DuckDB exception DuckDB expects for its errno.
 [[noreturn]] void Raise(const std::system_error &err);
 
-//! The default of xnvme_fs_socket_dir: XNVME_FS_SOCKET_DIR, else /run/xnvme-fs.
+//! The default of xnvme_usfs_socket_dir: XNVME_USFS_SOCKET_DIR, else /run/xnvme-usfs.
 string DefaultSocketDir();
-//! The default of xnvme_fs_backend: XNVME_FS_BACKEND, else upcie.
+//! The default of xnvme_usfs_backend: XNVME_USFS_BACKEND, else upcie.
 string DefaultBackend();
-//! The default of xnvme_fs_homi_id: XNVME_FS_HOMI_ID, else 0.
+//! The default of xnvme_usfs_homi_id: XNVME_USFS_HOMI_ID, else 0.
 uint32_t DefaultHomiId();
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb

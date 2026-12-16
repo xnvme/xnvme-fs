@@ -25,21 +25,21 @@ if systemd_opt.allowed() and fs_unitdir != ''
   unit_conf.set('sysconfdir', get_option('prefix') / get_option('sysconfdir'))
 
   fs_unit = configure_file(
-    input: 'xnvme-fs@.service.in',
-    output: 'xnvme-fs@.service',
+    input: 'xnvme-usfs@.service.in',
+    output: 'xnvme-usfs@.service',
     configuration: unit_conf,
     install: true,
     install_dir: fs_unitdir,
   )
 
   install_data(
-    'fs.conf.example',
+    'usfs.conf.example',
     install_dir: get_option('sysconfdir') / 'xnvme',
   )
 
   # Nothing else in the build reads the unit
   test(
-    'systemd, xnvme-fs@.service',
+    'systemd, xnvme-usfs@.service',
     python3,
     args: [
       files('unit_check.py'),
@@ -47,7 +47,7 @@ if systemd_opt.allowed() and fs_unitdir != ''
       'ci',
       unit_conf.get('libexecdir'),
       unit_conf.get('sysconfdir'),
-      'xnvme-fs',
+      'xnvme-usfs',
       'serve',
     ],
     suite: 'systemd',
@@ -55,7 +55,7 @@ if systemd_opt.allowed() and fs_unitdir != ''
 
   # Its ExecStart is a shell script, which systemd-analyze does not run
   test(
-    'systemd, xnvme-fs@.service, ExecStart',
+    'systemd, xnvme-usfs@.service, ExecStart',
     python3,
     args: [files('fs_unit_start.py'), fs_unit, unit_conf.get('libexecdir')],
     suite: 'systemd',

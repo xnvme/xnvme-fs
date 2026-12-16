@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 //! A failure carrying an errno value, so it crosses the metadata socket and reaches an engine as the same code.
 class Error : public std::runtime_error {
@@ -27,4 +27,4 @@ std::string Format(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 [[noreturn]] void Fail(int code, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

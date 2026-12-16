@@ -4,19 +4,19 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 /**
- * xnvme fs from C: files on a pool served by `xnvme fs serve`, read and written by the calling
+ * xnvme usfs from C: files on a pool served by `xnvme usfs serve`, read and written by the calling
  * process itself, through uPCIe or the kernel's io_uring
  *
  * A session is the process's connection to one pool's server; a file is a name in that pool. The
  * server allocates each extent of a file on the member with the most free extents, so a read or a
  * write may span several members; the synchronous calls wait for it, the asynchronous ones return
  * at once and are polled by the thread that submitted them. Calls return 0, a count, or a negative
- * errno; xnvme_fs_dma_alloc() returns memory, or NULL with errno set. xnvme_fs_errmsg() returns
+ * errno; xnvme_usfs_dma_alloc() returns memory, or NULL with errno set. xnvme_usfs_errmsg() returns
  * the message of the last call that failed on the thread. A call given NULL for a string argument
  * fails with -EINVAL, unless the call says what NULL means.
  */
-#ifndef LIBXNVME_FS_H
-#define LIBXNVME_FS_H
+#ifndef LIBXNVME_USFS_H
+#define LIBXNVME_USFS_H
 
 #include <stdint.h>
 #include <sys/types.h>
@@ -25,37 +25,37 @@
 extern "C" {
 #endif
 
-/** The process's connection to the server of one pool, from xnvme_fs_connect() */
-struct xnvme_fs_session;
-/** A file of the pool that this process has open, from xnvme_fs_open() */
-struct xnvme_fs_file;
-/** An asynchronous read or write, from xnvme_fs_req_new() */
-struct xnvme_fs_req;
+/** The process's connection to the server of one pool, from xnvme_usfs_connect() */
+struct xnvme_usfs_session;
+/** A file of the pool that this process has open, from xnvme_usfs_open() */
+struct xnvme_usfs_file;
+/** An asynchronous read or write, from xnvme_usfs_req_new() */
+struct xnvme_usfs_req;
 
-#define XNVME_FS_O_CREATE 1 ///< xnvme_fs_open() creates the file where there is none
-#define XNVME_FS_O_TRUNC  2 ///< xnvme_fs_open() truncates the file to size 0
-#define XNVME_FS_O_EXCL   4 ///< xnvme_fs_open() fails where the file exists
+#define XNVME_USFS_O_CREATE 1 ///< xnvme_usfs_open() creates the file where there is none
+#define XNVME_USFS_O_TRUNC  2 ///< xnvme_usfs_open() truncates the file to size 0
+#define XNVME_USFS_O_EXCL   4 ///< xnvme_usfs_open() fails where the file exists
 
-#define XNVME_FS_KIND_FILE      1 ///< The name is a file
-#define XNVME_FS_KIND_DIRECTORY 2 ///< The name is a directory
+#define XNVME_USFS_KIND_FILE      1 ///< The name is a file
+#define XNVME_USFS_KIND_DIRECTORY 2 ///< The name is a directory
 
-#define XNVME_FS_MEM_HOST   1 ///< xnvme_fs_register_dmabuf(): the dma-buf holds system memory
-#define XNVME_FS_MEM_DEVICE 2 ///< xnvme_fs_register_dmabuf(): the dma-buf holds a device's memory
+#define XNVME_USFS_MEM_HOST   1 ///< xnvme_usfs_register_dmabuf(): the dma-buf holds system memory
+#define XNVME_USFS_MEM_DEVICE 2 ///< xnvme_usfs_register_dmabuf(): the dma-buf holds a device's memory
 
 /**
  * A name in the pool: 'kind' is 0 where there is no such name. For a file that is open through the
- * session given to xnvme_fs_stat(), 'size' is the file's size in that session, as xnvme_fs_size()
+ * session given to xnvme_usfs_stat(), 'size' is the file's size in that session, as xnvme_usfs_size()
  * returns it. For any other file, 'size' is the size the server last received for the file, from
- * an xnvme_fs_fsync(), an xnvme_fs_ftruncate() or the close of the file's last handle in its
- * session; only xnvme_fs_fsync() makes that size durable. 'size' is 0 for a directory.
+ * an xnvme_usfs_fsync(), an xnvme_usfs_ftruncate() or the close of the file's last handle in its
+ * session; only xnvme_usfs_fsync() makes that size durable. 'size' is 0 for a directory.
  */
-struct xnvme_fs_stat {
+struct xnvme_usfs_stat {
 	uint64_t size;
 	uint8_t kind;
 };
 
 /** The pool as its server holds it */
-struct xnvme_fs_info {
+struct xnvme_usfs_info {
 	uint32_t layout_version;
 	uint32_t nmembers;
 	uint64_t extent_size;
@@ -64,25 +64,25 @@ struct xnvme_fs_info {
 };
 
 /** The longest name of a file or directory in the pool, and of a member's path, without the NUL */
-#define XNVME_FS_NAME_MAX 255
+#define XNVME_USFS_NAME_MAX 255
 
 /**
- * An entry of a directory: 'size' is a file's size as 'size' of struct xnvme_fs_stat gives it, 0
+ * An entry of a directory: 'size' is a file's size as 'size' of struct xnvme_usfs_stat gives it, 0
  * for a directory
  */
-struct xnvme_fs_entry {
+struct xnvme_usfs_entry {
 	uint64_t size;
 	uint8_t kind;
 	uint8_t rsvd[7];
-	char name[XNVME_FS_NAME_MAX + 1]; ///< The entry's name in its directory, NUL-terminated
+	char name[XNVME_USFS_NAME_MAX + 1]; ///< The entry's name in its directory, NUL-terminated
 };
 
 /** One member of the pool: its size and extents, and how many of those are free */
-struct xnvme_fs_member {
+struct xnvme_usfs_member {
 	uint64_t size;
 	uint64_t extents;
 	uint64_t free_extents;
-	char path[XNVME_FS_NAME_MAX + 1]; ///< NUL-terminated
+	char path[XNVME_USFS_NAME_MAX + 1]; ///< NUL-terminated
 };
 
 /**
@@ -93,11 +93,11 @@ struct xnvme_fs_member {
  * that succeeds leaves the message as it was.
  */
 const char *
-xnvme_fs_errmsg(void);
+xnvme_usfs_errmsg(void);
 
 /** Connects to the server of 'pool' at '<socket_dir>/<pool>.sock', its members reached with
  * 'backend', one of upcie, io_uring, io_uring_direct and io_uring_cmd, and upcie through HOMI
- * 'homi_id'; a NULL or empty 'backend' is XNVME_FS_BACKEND's, else upcie. Sets '*s' to the
+ * 'homi_id'; a NULL or empty 'backend' is XNVME_USFS_BACKEND's, else upcie. Sets '*s' to the
  * session, or to NULL where the call fails
  *
  * @param pool The name of the pool
@@ -112,8 +112,8 @@ xnvme_fs_errmsg(void);
  * @errno
  */
 int
-xnvme_fs_connect(const char *pool, const char *socket_dir, const char *backend, uint32_t homi_id,
-		 struct xnvme_fs_session **s);
+xnvme_usfs_connect(const char *pool, const char *socket_dir, const char *backend, uint32_t homi_id,
+		 struct xnvme_usfs_session **s);
 /**
  * Frees 's'. Every request submitted on a file of 's' must be done before the call
  *
@@ -122,15 +122,15 @@ xnvme_fs_connect(const char *pool, const char *socket_dir, const char *backend, 
  * @destroys s
  */
 void
-xnvme_fs_disconnect(struct xnvme_fs_session *s);
+xnvme_usfs_disconnect(struct xnvme_usfs_session *s);
 
 /**
- * Opens 'name' with the XNVME_FS_O_* in 'flags'; sets '*f' to the file, or to NULL where the call
+ * Opens 'name' with the XNVME_USFS_O_* in 'flags'; sets '*f' to the file, or to NULL where the call
  * fails
  *
  * @param s The session
  * @param name The name of the file in the pool
- * @param flags Bits of XNVME_FS_O_*
+ * @param flags Bits of XNVME_USFS_O_*
  * @param[out] f Set to the file
  *
  * @return 0 on success, a negative errno on failure
@@ -138,8 +138,8 @@ xnvme_fs_disconnect(struct xnvme_fs_session *s);
  * @errno
  */
 int
-xnvme_fs_open(struct xnvme_fs_session *s, const char *name, uint32_t flags,
-	      struct xnvme_fs_file **f);
+xnvme_usfs_open(struct xnvme_usfs_session *s, const char *name, uint32_t flags,
+	      struct xnvme_usfs_file **f);
 /**
  * Writes the appends the file holds in memory and frees 'f' either way; returns 0, or -errno if
  * the write failed. Every request submitted on 'f' must be done before the call
@@ -152,7 +152,7 @@ xnvme_fs_open(struct xnvme_fs_session *s, const char *name, uint32_t flags,
  * @errno
  */
 int
-xnvme_fs_close(struct xnvme_fs_file *f);
+xnvme_usfs_close(struct xnvme_usfs_file *f);
 /**
  * The size of the file in bytes as this process has it, appends held in memory included
  *
@@ -163,7 +163,7 @@ xnvme_fs_close(struct xnvme_fs_file *f);
  * @errno
  */
 int64_t
-xnvme_fs_size(struct xnvme_fs_file *f);
+xnvme_usfs_size(struct xnvme_usfs_file *f);
 /**
  * Reads up to 'nbytes' bytes of the file from 'offset' into 'buf', and waits for them
  *
@@ -179,11 +179,11 @@ xnvme_fs_size(struct xnvme_fs_file *f);
  * @errno
  */
 ssize_t
-xnvme_fs_pread(struct xnvme_fs_file *f, void *buf, uint64_t nbytes, uint64_t offset);
+xnvme_usfs_pread(struct xnvme_usfs_file *f, void *buf, uint64_t nbytes, uint64_t offset);
 /**
  * Writes the 'nbytes' bytes of 'buf' to the file at 'offset', and waits for them; where
- * XNVME_FS_APPEND_BUFFER is set, an append shorter than a command is held in memory instead, for
- * xnvme_fs_fsync() or xnvme_fs_close() to write
+ * XNVME_USFS_APPEND_BUFFER is set, an append shorter than a command is held in memory instead, for
+ * xnvme_usfs_fsync() or xnvme_usfs_close() to write
  *
  * @param f The file
  * @param[in] buf The bytes to write
@@ -196,7 +196,7 @@ xnvme_fs_pread(struct xnvme_fs_file *f, void *buf, uint64_t nbytes, uint64_t off
  * @errno
  */
 ssize_t
-xnvme_fs_pwrite(struct xnvme_fs_file *f, const void *buf, uint64_t nbytes, uint64_t offset);
+xnvme_usfs_pwrite(struct xnvme_usfs_file *f, const void *buf, uint64_t nbytes, uint64_t offset);
 /**
  * Makes the file's data and size durable
  *
@@ -207,7 +207,7 @@ xnvme_fs_pwrite(struct xnvme_fs_file *f, const void *buf, uint64_t nbytes, uint6
  * @errno
  */
 int
-xnvme_fs_fsync(struct xnvme_fs_file *f);
+xnvme_usfs_fsync(struct xnvme_usfs_file *f);
 /**
  * Sets the size of the file to 'size' bytes, after writing the appends held in memory: the bytes
  * past a smaller size are gone, and those up to a larger size read as zeros
@@ -220,7 +220,7 @@ xnvme_fs_fsync(struct xnvme_fs_file *f);
  * @errno
  */
 int
-xnvme_fs_ftruncate(struct xnvme_fs_file *f, uint64_t size);
+xnvme_usfs_ftruncate(struct xnvme_usfs_file *f, uint64_t size);
 
 /**
  * Fills 'st' for 'name'; 0 also where there is no such name, with st->kind 0
@@ -234,7 +234,7 @@ xnvme_fs_ftruncate(struct xnvme_fs_file *f, uint64_t size);
  * @errno
  */
 int
-xnvme_fs_stat(struct xnvme_fs_session *s, const char *name, struct xnvme_fs_stat *st);
+xnvme_usfs_stat(struct xnvme_usfs_session *s, const char *name, struct xnvme_usfs_stat *st);
 /**
  * Fills 'entries' with the entries of 'directory', "" for the top, from the 'offset'th on, in the
  * order of their names
@@ -246,7 +246,7 @@ xnvme_fs_stat(struct xnvme_fs_session *s, const char *name, struct xnvme_fs_stat
  * Names added, removed or renamed between two calls shift the offsets. Pass 'version' 0 on the
  * first call: it is set to the version of the pool's names, and a later call given that version
  * fails with -ESTALE once the names have changed, so the caller can start over. The size of an
- * entry is the size that xnvme_fs_stat() gives for the name.
+ * entry is the size that xnvme_usfs_stat() gives for the name.
  *
  * @param s The session
  * @param directory The directory, "" for the top
@@ -266,8 +266,8 @@ xnvme_fs_stat(struct xnvme_fs_session *s, const char *name, struct xnvme_fs_stat
  * @errno
  */
 int
-xnvme_fs_list(struct xnvme_fs_session *s, const char *directory, uint64_t offset,
-	      struct xnvme_fs_entry *entries, uint32_t max, uint32_t *count, uint64_t *remaining,
+xnvme_usfs_list(struct xnvme_usfs_session *s, const char *directory, uint64_t offset,
+	      struct xnvme_usfs_entry *entries, uint32_t max, uint32_t *count, uint64_t *remaining,
 	      uint64_t *version);
 /**
  * Makes the directory 'name'; 0 also where the directory exists
@@ -280,7 +280,7 @@ xnvme_fs_list(struct xnvme_fs_session *s, const char *directory, uint64_t offset
  * @errno
  */
 int
-xnvme_fs_mkdir(struct xnvme_fs_session *s, const char *name);
+xnvme_usfs_mkdir(struct xnvme_usfs_session *s, const char *name);
 /**
  * Removes the directory 'name' and every file and directory under it; -EBUSY where one of the
  * files is open through another session, of this process or of another
@@ -294,7 +294,7 @@ xnvme_fs_mkdir(struct xnvme_fs_session *s, const char *name);
  * @errno
  */
 int
-xnvme_fs_rmdir(struct xnvme_fs_session *s, const char *name);
+xnvme_usfs_rmdir(struct xnvme_usfs_session *s, const char *name);
 /**
  * Removes the file 'name'; -EBUSY where the file is open through another session, of this process
  * or of another
@@ -308,7 +308,7 @@ xnvme_fs_rmdir(struct xnvme_fs_session *s, const char *name);
  * @errno
  */
 int
-xnvme_fs_remove(struct xnvme_fs_session *s, const char *name);
+xnvme_usfs_remove(struct xnvme_usfs_session *s, const char *name);
 /**
  * Renames the file 'from' to 'to'; a file this process has open under 'from' is then 'to'
  *
@@ -321,7 +321,7 @@ xnvme_fs_remove(struct xnvme_fs_session *s, const char *name);
  * @errno
  */
 int
-xnvme_fs_rename(struct xnvme_fs_session *s, const char *from, const char *to);
+xnvme_usfs_rename(struct xnvme_usfs_session *s, const char *from, const char *to);
 /**
  * Fills 'info' with the pool as its server holds it
  *
@@ -333,13 +333,13 @@ xnvme_fs_rename(struct xnvme_fs_session *s, const char *from, const char *to);
  * @errno
  */
 int
-xnvme_fs_info(struct xnvme_fs_session *s, struct xnvme_fs_info *info);
+xnvme_usfs_info(struct xnvme_usfs_session *s, struct xnvme_usfs_info *info);
 
 /**
  * Fills 'members' with the pool's members, from the 'offset'th on, in the order of the pool
  *
- * As xnvme_fs_list() pages a directory; the members do not change while the pool is served, so
- * there is no version. xnvme_fs_info() gives their number as 'nmembers'.
+ * As xnvme_usfs_list() pages a directory; the members do not change while the pool is served, so
+ * there is no version. xnvme_usfs_info() gives their number as 'nmembers'.
  *
  * @param s The session
  * @param offset The number of members to skip
@@ -356,13 +356,13 @@ xnvme_fs_info(struct xnvme_fs_session *s, struct xnvme_fs_info *info);
  * @errno
  */
 int
-xnvme_fs_members(struct xnvme_fs_session *s, uint64_t offset, struct xnvme_fs_member *members,
+xnvme_usfs_members(struct xnvme_usfs_session *s, uint64_t offset, struct xnvme_usfs_member *members,
 		 uint32_t max, uint32_t *count, uint64_t *remaining);
 
 /**
  * Makes a request, which a submit starts, and may start again once the request is done
  *
- * @param[out] r Set to the request, for xnvme_fs_req_free() to free, or to NULL where the call
+ * @param[out] r Set to the request, for xnvme_usfs_req_free() to free, or to NULL where the call
  * fails
  *
  * @return 0 on success, -ENOMEM where there is no memory, -EINVAL where 'r' is NULL
@@ -370,7 +370,7 @@ xnvme_fs_members(struct xnvme_fs_session *s, uint64_t offset, struct xnvme_fs_me
  * @errno
  */
 int
-xnvme_fs_req_new(struct xnvme_fs_req **r);
+xnvme_usfs_req_new(struct xnvme_usfs_req **r);
 /**
  * Frees 'r', which must be done, or never submitted
  *
@@ -380,14 +380,14 @@ xnvme_fs_req_new(struct xnvme_fs_req **r);
  * @destroys r
  */
 void
-xnvme_fs_req_free(struct xnvme_fs_req *r);
+xnvme_usfs_req_free(struct xnvme_usfs_req *r);
 /**
  * Starts a read ('write' 0) or a write; a read's buffer must stay valid until the request is done
  *
- * The request is done once xnvme_fs_poll() sets 'done' to 1 or xnvme_fs_wait() returns. It must
- * be done before it is submitted again or freed, before xnvme_fs_close() of 'f', and before
- * xnvme_fs_disconnect() of the session. A request that could not be started is done, and
- * xnvme_fs_wait() returns why.
+ * The request is done once xnvme_usfs_poll() sets 'done' to 1 or xnvme_usfs_wait() returns. It must
+ * be done before it is submitted again or freed, before xnvme_usfs_close() of 'f', and before
+ * xnvme_usfs_disconnect() of the session. A request that could not be started is done, and
+ * xnvme_usfs_wait() returns why.
  *
  * @param f The file
  * @param r The request, which is done or was never submitted
@@ -401,7 +401,7 @@ xnvme_fs_req_free(struct xnvme_fs_req *r);
  * @errno
  */
 int
-xnvme_fs_submit(struct xnvme_fs_file *f, struct xnvme_fs_req *r, int write, void *buf,
+xnvme_usfs_submit(struct xnvme_usfs_file *f, struct xnvme_usfs_req *r, int write, void *buf,
 		uint64_t nbytes, uint64_t offset);
 /**
  * The pool's block size, which a direct read's offset and length are multiples of
@@ -411,10 +411,10 @@ xnvme_fs_submit(struct xnvme_fs_file *f, struct xnvme_fs_req *r, int write, void
  * @return The block size in bytes
  */
 uint32_t
-xnvme_fs_block_size(struct xnvme_fs_session *s);
+xnvme_usfs_block_size(struct xnvme_usfs_session *s);
 /**
  * Allocates 'nbytes' bytes of memory that the drives transfer data to and from directly, from the
- * HOMI serving the pool, for xnvme_fs_dma_free() to free; NULL with errno set where there is none
+ * HOMI serving the pool, for xnvme_usfs_dma_free() to free; NULL with errno set where there is none
  *
  * @param s The session
  * @param nbytes The number of bytes
@@ -424,29 +424,29 @@ xnvme_fs_block_size(struct xnvme_fs_session *s);
  * @nullable return
  */
 void *
-xnvme_fs_dma_alloc(struct xnvme_fs_session *s, uint64_t nbytes);
+xnvme_usfs_dma_alloc(struct xnvme_usfs_session *s, uint64_t nbytes);
 /**
- * Frees 'p', memory that xnvme_fs_dma_alloc() returned for 's'
+ * Frees 'p', memory that xnvme_usfs_dma_alloc() returned for 's'
  *
  * @param s The session
  * @param p The memory
  */
 void
-xnvme_fs_dma_free(struct xnvme_fs_session *s, void *p);
+xnvme_usfs_dma_free(struct xnvme_usfs_session *s, void *p);
 /**
  * Registers the dma-buf 'fd', for example memory of a GPU, as a destination of direct reads. The
  * caller reserves a range of addresses of the dma-buf's size at 'vaddr', with an mmap of
- * PROT_NONE, and never reads or writes through it; xnvme_fs_submit_direct() takes an address in
+ * PROT_NONE, and never reads or writes through it; xnvme_usfs_submit_direct() takes an address in
  * that range for the corresponding byte of the dma-buf. 'kind' says what the dma-buf holds, since
  * an exporter such as a DRM driver exports system memory and device memory alike; xNVMe returns
- * -EINVAL where the exporter is known to export the other kind. Returns -ENOTSUP where xnvme fs
+ * -EINVAL where the exporter is known to export the other kind. Returns -ENOTSUP where xnvme usfs
  * was built with an xNVMe that does not register dma-bufs. The fd may be closed after the call;
  * unregister before the exporter frees the memory.
  *
  * @param s The session
  * @param fd The dma-buf
  * @param vaddr The start of the range of addresses reserved for the dma-buf
- * @param kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE
+ * @param kind XNVME_USFS_MEM_HOST or XNVME_USFS_MEM_DEVICE
  *
  * @return 0 on success, -ENOTSUP where the xNVMe built in registers no dma-bufs, or another
  * negative errno
@@ -454,9 +454,9 @@ xnvme_fs_dma_free(struct xnvme_fs_session *s, void *p);
  * @errno
  */
 int
-xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr, uint32_t kind);
+xnvme_usfs_register_dmabuf(struct xnvme_usfs_session *s, int fd, void *vaddr, uint32_t kind);
 /**
- * Ends the registration that xnvme_fs_register_dmabuf() made under 'vaddr'
+ * Ends the registration that xnvme_usfs_register_dmabuf() made under 'vaddr'
  *
  * @param s The session
  * @param vaddr The start of the range of addresses, as given when registering
@@ -467,9 +467,9 @@ xnvme_fs_register_dmabuf(struct xnvme_fs_session *s, int fd, void *vaddr, uint32
  * @errno
  */
 int
-xnvme_fs_unregister_dmabuf(struct xnvme_fs_session *s, void *vaddr);
+xnvme_usfs_unregister_dmabuf(struct xnvme_usfs_session *s, void *vaddr);
 /**
- * Starts a read directly into 'dma', memory from xnvme_fs_dma_alloc() or of a registered dma-buf;
+ * Starts a read directly into 'dma', memory from xnvme_usfs_dma_alloc() or of a registered dma-buf;
  * the CPU neither reads nor writes the bytes. The range must be whole blocks that the file has on
  * the drives, with no hole and no appends held in memory, else the request fails with -EINVAL.
  * Where the file ends inside the last block, the rest of that block is what the drive holds, which
@@ -478,15 +478,15 @@ xnvme_fs_unregister_dmabuf(struct xnvme_fs_session *s, void *vaddr);
  * @param f The file
  * @param r The request, which is done or was never submitted
  * @param dma Where the blocks are read to, once the request is done
- * @param nbytes The number of bytes to read, a multiple of xnvme_fs_block_size()
- * @param offset Where in the file the read starts, a multiple of xnvme_fs_block_size()
+ * @param nbytes The number of bytes to read, a multiple of xnvme_usfs_block_size()
+ * @param offset Where in the file the read starts, a multiple of xnvme_usfs_block_size()
  *
  * @return 0 on success, a negative errno on failure
  *
  * @errno
  */
 int
-xnvme_fs_submit_direct(struct xnvme_fs_file *f, struct xnvme_fs_req *r, void *dma, uint64_t nbytes,
+xnvme_usfs_submit_direct(struct xnvme_usfs_file *f, struct xnvme_usfs_req *r, void *dma, uint64_t nbytes,
 		       uint64_t offset);
 /**
  * Reaps completions without waiting, and says whether the request is done
@@ -499,7 +499,7 @@ xnvme_fs_submit_direct(struct xnvme_fs_file *f, struct xnvme_fs_req *r, void *dm
  * @errno
  */
 int
-xnvme_fs_poll(struct xnvme_fs_req *r, int *done);
+xnvme_usfs_poll(struct xnvme_usfs_req *r, int *done);
 /**
  * Waits until the request is done, and returns the number of bytes moved, or a negative errno
  *
@@ -510,7 +510,7 @@ xnvme_fs_poll(struct xnvme_fs_req *r, int *done);
  * @errno
  */
 ssize_t
-xnvme_fs_wait(struct xnvme_fs_req *r);
+xnvme_usfs_wait(struct xnvme_usfs_req *r);
 
 #ifdef __cplusplus
 }

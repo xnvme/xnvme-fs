@@ -6,8 +6,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The view
 
-`xnvme fs serve --view DIR` mounts a read-only view of the pool at `DIR`, and
-`mount.xnvme-fs` mounts a view at the directory given to it. Programs such as
+`xnvme usfs serve --view DIR` mounts a read-only view of the pool at `DIR`, and
+`mount.xnvme-usfs` mounts a view at the directory given to it. Programs such as
 `ls` and `cp` then access the pool's directories and files as ordinary
 directories and files, while the database engines that use the pool change
 them. The server reads file data for the view on its own queues on the
@@ -23,7 +23,7 @@ requests of clients, and the clients' requests wait while the server performs
 a read for the view. ufuse limits one read from the kernel to 128 KiB.
 
 The server mounts the view with `mount(2)`, which requires `CAP_SYS_ADMIN`.
-The file system type is `fuse.xnvme-fs`, the source is the pool's name, the
+The file system type is `fuse.xnvme-usfs`, the source is the pool's name, the
 mount is read-only, and the mount options are `allow_other` and
 `default_permissions`. Before the server mounts the view, it unmounts any file
 system mounted at the directory, which removes a view that remains from a
@@ -68,6 +68,6 @@ request that the view does not implement.
 ## Unmounting
 
 `umount DIR` unmounts the view, and the server then closes the view. A server
-that `mount.xnvme-fs` started exits when its view is closed. A server started
-as `xnvme fs serve --view` continues to serve the socket. When the server
+that `mount.xnvme-usfs` started exits when its view is closed. A server started
+as `xnvme usfs serve --view` continues to serve the socket. When the server
 stops, it unmounts the view.
