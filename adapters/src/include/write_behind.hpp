@@ -4,13 +4,13 @@
 
 #pragma once
 
-#include "xnvme_fs.hpp"
+#include "xnvme_usfs.hpp"
 #include "duckdb/common/common.hpp"
 
 #include <memory>
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 //! Whether writes to 'path' may return before they reach the drive: DuckDB's temporary files, which it never syncs.
 bool WritesBehind(const string &path);
@@ -42,5 +42,5 @@ private:
 //! Whether a write behind of any thread to 'file' reaches past 'size'.
 bool InFlightPast(const ::xnvme::fs::File &file, idx_t size);
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# What yace cannot read from include/libxnvme_usfs.h, for adapters/scripts/generate-cpp.sh
+name: libxnvme_usfs
+prefix: xnvme_usfs
+brief: Files on a pool served by xnvme usfs
+license: BSD-3-Clause
+pkg: xnvme-usfs
+errmsg: xnvme_usfs_errmsg

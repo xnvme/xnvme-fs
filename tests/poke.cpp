@@ -8,9 +8,9 @@
 // when members were files. With --threads, as many threads read the range at once, each with its queues held until
 // all have read, and the bytes are written once if every thread read the same.
 //
-//   xnvme-test-fs-poke 0000:01:00.0 HOMI_ID OFFSET HEX       e.g. xnvme-test-fs-poke 0000:01:00.0 1 0 4e4e4e4e4e4e4e4e
-//   xnvme-test-fs-poke 0000:01:00.0 HOMI_ID OFFSET --read NBYTES [--threads N]
-//   xnvme-test-fs-poke 0000:01:00.0 HOMI_ID OFFSET --write NBYTES
+//   xnvme-test-usfs-poke 0000:01:00.0 HOMI_ID OFFSET HEX       e.g. xnvme-test-usfs-poke 0000:01:00.0 1 0 4e4e4e4e4e4e4e4e
+//   xnvme-test-usfs-poke 0000:01:00.0 HOMI_ID OFFSET --read NBYTES [--threads N]
+//   xnvme-test-usfs-poke 0000:01:00.0 HOMI_ID OFFSET --write NBYTES
 
 #include "error.hpp"
 #include "layout.hpp"
@@ -24,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-using namespace xnvme_fs;
+using namespace xnvme_usfs;
 
 //! Holds each thread until 'count' have arrived.
 class Barrier {
@@ -83,11 +83,11 @@ static int ReadThreads(Member &m, uint64_t offset, uint64_t nbytes, size_t nthre
 	}
 	for (size_t t = 0; t < nthreads; t++) {
 		if (!errors[t].empty()) {
-			fprintf(stderr, "xnvme-test-fs-poke: thread %zu: %s\n", t, errors[t].c_str());
+			fprintf(stderr, "xnvme-test-usfs-poke: thread %zu: %s\n", t, errors[t].c_str());
 			return 1;
 		}
 		if (bufs[t] != bufs[0]) {
-			fprintf(stderr, "xnvme-test-fs-poke: thread %zu read other bytes than thread 0\n", t);
+			fprintf(stderr, "xnvme-test-usfs-poke: thread %zu read other bytes than thread 0\n", t);
 			return 1;
 		}
 	}
@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
 				left -= n;
 			}
 		} catch (Error &err) {
-			fprintf(stderr, "xnvme-test-fs-poke: %s\n", err.what());
+			fprintf(stderr, "xnvme-test-usfs-poke: %s\n", err.what());
 			return 1;
 		}
 		return 0;
@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
 			while (left) {
 				uint64_t n = std::min<uint64_t>(left, buf.size());
 				if (fread(buf.data(), 1, n, stdin) != n) {
-					fprintf(stderr, "xnvme-test-fs-poke: stdin ended before %s bytes\n", argv[5]);
+					fprintf(stderr, "xnvme-test-usfs-poke: stdin ended before %s bytes\n", argv[5]);
 					return 1;
 				}
 				m.Write(buf.data(), n, offset);
@@ -141,19 +141,19 @@ int main(int argc, char **argv) {
 			}
 			m.Sync();
 		} catch (Error &err) {
-			fprintf(stderr, "xnvme-test-fs-poke: %s\n", err.what());
+			fprintf(stderr, "xnvme-test-usfs-poke: %s\n", err.what());
 			return 1;
 		}
 		return 0;
 	}
 	if (argc != 5) {
 		fprintf(stderr,
-		        "usage: xnvme-test-fs-poke MEMBER HOMI_ID OFFSET HEX | --read NBYTES [--threads N] | --write NBYTES\n");
+		        "usage: xnvme-test-usfs-poke MEMBER HOMI_ID OFFSET HEX | --read NBYTES [--threads N] | --write NBYTES\n");
 		return 64;
 	}
 	std::string hex = argv[4];
 	if (hex.empty() || hex.size() % 2) {
-		fprintf(stderr, "xnvme-test-fs-poke: HEX is an even number of hex digits\n");
+		fprintf(stderr, "xnvme-test-usfs-poke: HEX is an even number of hex digits\n");
 		return 64;
 	}
 	std::vector<uint8_t> bytes;
@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
 		m.Write(bytes.data(), bytes.size(), strtoull(argv[3], nullptr, 10));
 		m.Sync();
 	} catch (Error &err) {
-		fprintf(stderr, "xnvme-test-fs-poke: %s\n", err.what());
+		fprintf(stderr, "xnvme-test-usfs-poke: %s\n", err.what());
 		return 1;
 	}
 	return 0;

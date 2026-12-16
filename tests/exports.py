@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 """
-Fails unless libxnvme-fs exports its C interface and none of its C++ classes
+Fails unless libxnvme-usfs exports its C interface and none of its C++ classes
 
 A program's own class of the same name as one of the library's would otherwise
 take the library's place in calls the library makes itself.
@@ -28,17 +28,17 @@ def main(nm, library):
     wrong = []
     for line in out.splitlines():
         name = line.split(None, 2)[-1]
-        private = "xnvme_fs::" in name
+        private = "xnvme_usfs::" in name
         c_name = "::" not in name and " " not in name and "(" not in name
         if private or (
-            c_name and not name.startswith("xnvme_fs_") and name not in LINKER
+            c_name and not name.startswith("xnvme_usfs_") and name not in LINKER
         ):
             wrong.append(name)
 
     for name in wrong:
         print(f"exported: {name}")
-    if not any(" xnvme_fs_connect" in line for line in out.splitlines()):
-        print("xnvme_fs_connect is not exported")
+    if not any(" xnvme_usfs_connect" in line for line in out.splitlines()):
+        print("xnvme_usfs_connect is not exported")
         return 1
 
     return 1 if wrong else 0

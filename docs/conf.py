@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-project = "xnvme fs"
+project = "xnvme usfs"
 author = "Simon A. F. Lund"
 copyright = "Simon A. F. Lund"
 
@@ -14,9 +14,9 @@ myst_heading_anchors = 3
 exclude_patterns = ["_build", ".venv", "README.md"]
 
 html_theme = "sphinx_book_theme"
-html_title = "xnvme fs"
+html_title = "xnvme usfs"
 html_theme_options = {
-    "repository_url": "https://github.com/xnvme/xnvme-fs",
+    "repository_url": "https://github.com/xnvme/xnvme-usfs",
     "use_repository_button": True,
     "path_to_docs": "docs",
 }

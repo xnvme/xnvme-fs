@@ -3,12 +3,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The index a reader outside the engines takes of a pool 'xnvme fs serve' serves: the files' sizes and extents as their
+// The index a reader outside the engines takes of a pool 'xnvme usfs serve' serves: the files' sizes and extents as their
 // writer leased and committed them, a watch answered only once another client changes the pool, and the extents of
 // a removed file kept from reuse while a read lease older than the removal is held, given back by its release or by
-// its connection closing. Run beside the server with XNVME_FS_SOCKET_DIR set.
+// its connection closing. Run beside the server with XNVME_USFS_SOCKET_DIR set.
 //
-//   xnvme-test-fs-index POOL
+//   xnvme-test-usfs-index POOL
 
 #include "error.hpp"
 #include "protocol.hpp"
@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-using namespace xnvme_fs;
+using namespace xnvme_usfs;
 
 static int failures;
 
@@ -61,9 +61,9 @@ static std::vector<ExtentAddr> Write(Client &c, const std::string &name, uint32_
 }
 
 int main(int argc, char **argv) {
-	const char *dir = getenv("XNVME_FS_SOCKET_DIR");
+	const char *dir = getenv("XNVME_USFS_SOCKET_DIR");
 	if (argc != 2 || !dir) {
-		fprintf(stderr, "usage: XNVME_FS_SOCKET_DIR=DIR xnvme-test-fs-index POOL\n");
+		fprintf(stderr, "usage: XNVME_USFS_SOCKET_DIR=DIR xnvme-test-usfs-index POOL\n");
 		return 64;
 	}
 	auto socket = std::string(dir) + "/" + argv[1] + ".sock";
@@ -124,13 +124,13 @@ int main(int argc, char **argv) {
 		}
 		CHECK(returned);
 	} catch (Error &err) {
-		fprintf(stderr, "xnvme-test-fs-index: %s\n", err.what());
+		fprintf(stderr, "xnvme-test-usfs-index: %s\n", err.what());
 		return 1;
 	}
 	if (failures) {
-		fprintf(stderr, "xnvme-test-fs-index: %d failures\n", failures);
+		fprintf(stderr, "xnvme-test-usfs-index: %d failures\n", failures);
 		return 1;
 	}
-	printf("xnvme-test-fs-index: ok\n");
+	printf("xnvme-test-usfs-index: ok\n");
 	return 0;
 }

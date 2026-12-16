@@ -16,7 +16,7 @@
 #include <sys/mount.h>
 #include <ufuse.h>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 struct Server::ViewState {
 	ufuse_session session;
@@ -65,10 +65,10 @@ void Server::OpenView(const std::string &mountpoint) {
 	v->buf.resize(UFUSE_BUF_NBYTES);
 	v->Ino(""); // the root is inode 1, FUSE_ROOT_ID
 	ufuse_unmount(&v->session, mountpoint.c_str());
-	int err = ufuse_mount(&v->session, mountpoint.c_str(), sb.pool_name.c_str(), "xnvme-fs", MS_RDONLY,
+	int err = ufuse_mount(&v->session, mountpoint.c_str(), sb.pool_name.c_str(), "xnvme-usfs", MS_RDONLY,
 	                      "allow_other,default_permissions");
 	if (err) {
-		Fail(-err, "xnvme fs: cannot mount the view at '%s': %s", mountpoint.c_str(), strerror(-err));
+		Fail(-err, "xnvme usfs: cannot mount the view at '%s': %s", mountpoint.c_str(), strerror(-err));
 	}
 	view = std::move(v);
 }
@@ -196,7 +196,7 @@ struct Server::ViewOps {
 				done += piece;
 			}
 		} catch (Error &err) {
-			fprintf(stderr, "xnvme-fs: the view's read of '%s' failed: %s\n", path.c_str(), err.what());
+			fprintf(stderr, "xnvme-usfs: the view's read of '%s' failed: %s\n", path.c_str(), err.what());
 			ufuse_req_reply_err(req, EIO);
 			return;
 		}
@@ -285,7 +285,7 @@ void Server::ViewChanged(const std::string &name) {
 	// the thread that answers the view's requests may send it
 	int err = ufuse_notify_inval_inode(&view->session, it->second, -1, 0);
 	if (err) {
-		fprintf(stderr, "xnvme-fs: the view could not drop '%s''s attributes: %s\n", name.c_str(), strerror(-err));
+		fprintf(stderr, "xnvme-usfs: the view could not drop '%s''s attributes: %s\n", name.c_str(), strerror(-err));
 	}
 }
 
@@ -298,16 +298,16 @@ void Server::ServeView() {
 		return;
 	}
 	if (n < 0) {
-		fprintf(stderr, "xnvme-fs: the view at '%s' went away: %s\n", v.mountpoint.c_str(), strerror(int(-n)));
+		fprintf(stderr, "xnvme-usfs: the view at '%s' went away: %s\n", v.mountpoint.c_str(), strerror(int(-n)));
 		CloseView();
 		return;
 	}
 	int err = ufuse_dispatch(&v.session, &ops, this, v.buf.data(), size_t(n));
 	if (err == -EPROTO && !v.session.minor) {
-		fprintf(stderr, "xnvme-fs: the kernel's FUSE is older than protocol 7.%d; the view is closed\n",
+		fprintf(stderr, "xnvme-usfs: the kernel's FUSE is older than protocol 7.%d; the view is closed\n",
 		        UFUSE_MIN_MINOR);
 		CloseView();
 	}
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

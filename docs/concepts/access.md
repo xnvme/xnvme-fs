@@ -21,8 +21,8 @@ server returns in `HELLO`.
 | `io_uring_direct` | a namespace's block device | the same, with the device opened for direct I/O, without the page cache |
 | `io_uring_cmd` | a namespace's character device, `/dev/ng0n1` | the backend `linux` with io_uring passing the NVMe commands through the character device |
 
-`--backend`, or the `backend` argument of `xnvme_fs_connect()`, selects the
-backend. Without either, the environment variable `XNVME_FS_BACKEND` selects
+`--backend`, or the `backend` argument of `xnvme_usfs_connect()`, selects the
+backend. Without either, the environment variable `XNVME_USFS_BACKEND` selects
 the backend, and without that variable the backend is `upcie`. Any other
 backend name fails with `ENOTSUP`, and `upcie` without a HOMI id fails with
 `EINVAL`.
@@ -37,27 +37,27 @@ controllers it serves.
 
 Under the kernel's backends, the drives are bound to the kernel's nvme driver
 and there is no HOMI server. `io_uring_cmd` passes the NVMe commands that
-xnvme fs builds, the same commands as under `upcie`, through the namespace's
+xnvme usfs builds, the same commands as under `upcie`, through the namespace's
 character device. Under `io_uring` and `io_uring_direct`, xNVMe converts the
 commands to reads and writes of the block device; a read or write that
 transfers fewer bytes than requested fails with `EIO`. Under every backend,
-xnvme fs writes zeros where the NVMe Write Zeroes command fails.
+xnvme usfs writes zeros where the NVMe Write Zeroes command fails.
 
 ## Queues
 
 Each thread of a process has its own queue on each drive that the thread uses.
-xnvme fs creates the queue when the thread first submits a command to the
+xnvme usfs creates the queue when the thread first submits a command to the
 drive. Threads therefore do not wait for each other to submit. A queue has a
 depth of 32 commands and one slot of DMA memory per command, and a slot has
-the size of the largest command. xnvme fs allocates two slots with the queue,
+the size of the largest command. xnvme usfs allocates two slots with the queue,
 and each other slot when a command first needs it. When the allocation of a
 further slot fails, the queue continues with the slots it has. When the thread
-exits, xnvme fs waits for the queue's commands in flight to complete and then
+exits, xnvme usfs waits for the queue's commands in flight to complete and then
 destroys the queue.
 
 The largest command on a drive transfers the smallest of 65536 blocks, 256 KiB
 and the controller's maximum data transfer size, rounded down to whole blocks.
-xnvme fs splits a larger request into several commands, which are all in
+xnvme usfs splits a larger request into several commands, which are all in
 flight at the same time.
 
 A controller supports a limited number of I/O queues, and under `upcie` the
@@ -70,7 +70,7 @@ on that drive. Run fewer threads on the pool to stay within the limit.
 ## Reads and writes
 
 A read reads whole blocks into the slots of the queue. As each command
-completes, xnvme fs copies the requested bytes from the slot into the caller's
+completes, xnvme usfs copies the requested bytes from the slot into the caller's
 buffer. The caller's buffer must stay valid until the read is done.
 
 A write copies the caller's bytes into the slots before it returns, so the
@@ -82,43 +82,43 @@ same block concurrently. Such a write also waits until its queue has no
 command in flight before it returns.
 
 A command that completes with an NVMe error status fails its request with
-`EIO`, and the message from `xnvme_fs_errmsg()` contains the status code type
+`EIO`, and the message from `xnvme_usfs_errmsg()` contains the status code type
 and the status code.
 
 ## Appends and the stage
 
-For a file that is appended to, xnvme fs keeps the block that contains the end
+For a file that is appended to, xnvme usfs keeps the block that contains the end
 of the file in a buffer of DMA memory, the stage. The stage has the size of
 one command. The first append reads that block into the stage when the block
-contains bytes of the file. After that, xnvme fs copies an append that does
+contains bytes of the file. After that, xnvme usfs copies an append that does
 not start and end on block boundaries into the stage and writes the stage as
 whole blocks, without a read before each write. The write of the stage
 completes before the append returns and runs under the file's lock, so two
 appends to one block reach the drive in order. The drive contains zeros past
 the end of a file, because the server clears leased extents and a truncate
-clears the rest of the extent it cuts. xnvme fs therefore fills the stage with
+clears the rest of the extent it cuts. xnvme usfs therefore fills the stage with
 zeros past the end of the file and does not read those bytes from the drive.
 
-When `XNVME_FS_APPEND_BUFFER` is set to a value other than the empty string or
+When `XNVME_USFS_APPEND_BUFFER` is set to a value other than the empty string or
 `0`, an append smaller than one command remains in the stage and is not
-written immediately. xnvme fs writes the stage at a sync, at a truncate, at
+written immediately. xnvme usfs writes the stage at a sync, at a truncate, at
 the close of the file, at a write other than an append that reaches the block
 containing the end of the file, and when the stage is full. A read of the
 buffered bytes returns them from the stage. The buffered appends are lost when
-the process dies. `xnvme_fs_close()` returns the error of writing them when
+the process dies. `xnvme_usfs_close()` returns the error of writing them when
 that write fails. An append of the size of one command or larger is written
 when it is submitted.
 
 ## Direct reads and DMA memory
 
-`xnvme_fs_submit_direct()` reads whole blocks of a file directly into DMA
-memory. The DMA memory is either memory from `xnvme_fs_dma_alloc()` or the
+`xnvme_usfs_submit_direct()` reads whole blocks of a file directly into DMA
+memory. The DMA memory is either memory from `xnvme_usfs_dma_alloc()` or the
 memory of another device, registered as a dma-buf with
-`xnvme_fs_register_dmabuf()`. The CPU does not access the bytes, so a direct
+`xnvme_usfs_register_dmabuf()`. The CPU does not access the bytes, so a direct
 read also works with memory that the CPU cannot access. The read fails with
 `EINVAL` when its offset or length is not a multiple of the pool's block size,
 when it extends past the last block of the file that is on the drives, or when
-it covers a hole. `xnvme_fs_dma_alloc()` allocates memory through the first
+it covers a hole. `xnvme_usfs_dma_alloc()` allocates memory through the first
 member. Under `upcie`, the memory comes from the heap of the HOMI server, and
 every member that the HOMI server serves can transfer to and from that memory.
 
@@ -126,15 +126,15 @@ A dma-buf is registered at a range of the process's virtual addresses that has
 the size of the dma-buf. The caller reserves the range, for example with an
 `mmap()` of `PROT_NONE`, and never accesses it. The caller also says whether
 the dma-buf holds system memory or memory of a device. The registration
-requires that xnvme fs was built against an xNVMe whose
+requires that xnvme usfs was built against an xNVMe whose
 `xnvme_buf_register_dmabuf()` takes a `struct xnvme_mem_info`. The meson
 option `dmabuf` controls whether the build requires that function. In a build without the function, the
 registration calls return `-ENOTSUP`.
 
 ## Waiting for commands
 
-xnvme fs polls its queues for completions and does not wait for interrupts,
-under every backend. `XNVME_FS_POLL_MODE` selects how a thread waits. When the
+xnvme usfs polls its queues for completions and does not wait for interrupts,
+under every backend. `XNVME_USFS_POLL_MODE` selects how a thread waits. When the
 variable is unset or `paced`, a thread whose request is not done at the first
 poll sleeps for half of the average duration of its recent waits for requests
 of the same size class, and then polls until the request is done. The size

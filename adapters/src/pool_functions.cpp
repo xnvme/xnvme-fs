@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-#include "xnvme_fs_filesystem.hpp"
+#include "xnvme_usfs_filesystem.hpp"
 
 #include "duckdb/function/table_function.hpp"
 #include "duckdb/main/client_context.hpp"
@@ -10,7 +10,7 @@
 #include "duckdb/main/extension/extension_loader.hpp"
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 struct PoolBindData : public TableFunctionData {
 	string name;
@@ -69,9 +69,9 @@ static void PoolScan(ClientContext &context, TableFunctionInput &input, DataChun
 }
 
 void RegisterPoolFunctions(ExtensionLoader &loader) {
-	TableFunction info("xnvme_fs_pool_info", {LogicalType::VARCHAR}, PoolScan, PoolBind, InfoInit);
+	TableFunction info("xnvme_usfs_pool_info", {LogicalType::VARCHAR}, PoolScan, PoolBind, InfoInit);
 	loader.RegisterFunction(info);
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb

@@ -2,16 +2,16 @@
 //
 // SPDX-License-Identifier: MIT
 //
-// What the adapters share on top of yace/xnvme_fs.hpp, the C++ layer that yace generates from libxnvme_fs.h: a
+// What the adapters share on top of yace/xnvme_usfs.hpp, the C++ layer that yace generates from libxnvme_usfs.h: a
 // session that knows whether its connection to the server still works, and files that know which handles are one
-// file of the pool. Header only; link libxnvme-fs. The classes here are in xnvme::fs, the generated ones in
-// xnvme_fs. A failed call throws the generated layer's std::system_error, whose code() is the errno and whose
-// what() is the name of the C function and the message xnvme_fs_errmsg() gave. A request is the generated
-// xnvme_fs::req, started with File::Handle().submit().
+// file of the pool. Header only; link libxnvme-usfs. The classes here are in xnvme::fs, the generated ones in
+// xnvme_usfs. A failed call throws the generated layer's std::system_error, whose code() is the errno and whose
+// what() is the name of the C function and the message xnvme_usfs_errmsg() gave. A request is the generated
+// xnvme_usfs::req, started with File::Handle().submit().
 
 #pragma once
 
-#include "yace/xnvme_fs.hpp"
+#include "yace/xnvme_usfs.hpp"
 
 #include <atomic>
 #include <cerrno>
@@ -33,8 +33,8 @@ struct Entry {
 };
 
 struct PoolInfo {
-	::xnvme_fs::info pool;
-	std::vector<::xnvme_fs::member> members;
+	::xnvme_usfs::info pool;
+	std::vector<::xnvme_usfs::member> members;
 };
 
 class File;
@@ -42,10 +42,10 @@ class File;
 //! A process's connection to one pool's server. An engine keeps one per pool per process.
 class Session : public std::enable_shared_from_this<Session> {
 public:
-	//! An empty 'backend' is XNVME_FS_BACKEND's, else upcie.
+	//! An empty 'backend' is XNVME_USFS_BACKEND's, else upcie.
 	Session(const std::string &pool_p, const std::string &socket_dir_p, const std::string &backend, uint32_t homi_id)
 	    : pool(pool_p), socket_dir(socket_dir_p),
-	      session(::xnvme_fs::connect(pool_p, socket_dir_p, backend.c_str(), homi_id)) {
+	      session(::xnvme_usfs::connect(pool_p, socket_dir_p, backend.c_str(), homi_id)) {
 	}
 	Session(const Session &) = delete;
 	Session &operator=(const Session &) = delete;
@@ -53,18 +53,18 @@ public:
 	std::shared_ptr<File> Open(const std::string &name, uint32_t flags);
 
 	//! 'kind' is 0 where the pool has no such name; the size of a file open in this process is its live one.
-	::xnvme_fs::stat Stat(const std::string &name) {
+	::xnvme_usfs::stat Stat(const std::string &name) {
 		return Checked([&]() { return session.stat(name); });
 	}
 	std::vector<Entry> List(const std::string &directory) {
 		std::vector<Entry> entries;
-		std::vector<::xnvme_fs::entry> page(PAGE);
+		std::vector<::xnvme_usfs::entry> page(PAGE);
 		uint64_t remaining = 1, version = 0;
 		while (remaining) {
 			try {
 				auto got = Checked([&]() { return session.list(directory, entries.size(), page, version); });
 				for (auto &e : std::get<0>(got)) {
-					entries.push_back({e.name, e.kind == XNVME_FS_KIND_DIRECTORY});
+					entries.push_back({e.name, e.kind == XNVME_USFS_KIND_DIRECTORY});
 				}
 				remaining = std::get<1>(got);
 			} catch (const std::system_error &err) {
@@ -111,7 +111,7 @@ public:
 	PoolInfo Info() {
 		PoolInfo info = {};
 		info.pool = Checked([&]() { return session.info(); });
-		std::vector<::xnvme_fs::member> page(PAGE);
+		std::vector<::xnvme_usfs::member> page(PAGE);
 		uint64_t remaining = 1;
 		while (remaining) {
 			auto got = Checked([&]() { return session.members(info.members.size(), page); });
@@ -148,12 +148,12 @@ public:
 private:
 	friend class File;
 
-	//! The entries or members asked of the server in one call of xnvme_fs_list() or xnvme_fs_members()
+	//! The entries or members asked of the server in one call of xnvme_usfs_list() or xnvme_usfs_members()
 	enum : uint32_t { PAGE = 256 };
 
-	::xnvme_fs::session session;
+	::xnvme_usfs::session session;
 	std::atomic<bool> alive {true};
-	//! The name of each file open in this process, held by its Files and found by name here. libxnvme_fs.h gives
+	//! The name of each file open in this process, held by its Files and found by name here. libxnvme_usfs.h gives
 	//! every open a handle of its own and does not say which handles are one file.
 	std::mutex ids_lock;
 	std::unordered_map<std::string, std::weak_ptr<std::string>> ids;
@@ -208,19 +208,19 @@ public:
 		return id.get();
 	}
 	//! The generated handle, which starts a request: Handle().submit(request, ...)
-	::xnvme_fs::file &Handle() {
+	::xnvme_usfs::file &Handle() {
 		return file;
 	}
 
 private:
 	friend class Session;
-	File(std::shared_ptr<Session> session_p, ::xnvme_fs::file file_p, std::shared_ptr<std::string> id_p)
+	File(std::shared_ptr<Session> session_p, ::xnvme_usfs::file file_p, std::shared_ptr<std::string> id_p)
 	    : session(std::move(session_p)), file(std::move(file_p)), id(std::move(id_p)) {
 	}
 
 	// Declared before 'file', so the session is freed after the handle
 	std::shared_ptr<Session> session;
-	::xnvme_fs::file file;
+	::xnvme_usfs::file file;
 	std::shared_ptr<std::string> id;
 };
 

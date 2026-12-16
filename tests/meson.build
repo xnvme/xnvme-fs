@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # Each needs controllers held by a HOMI server, so cijoe/tests/test_fs.py runs them rather than meson, as
-# 'xnvme test fs-<name>'
+# 'xnvme test usfs-<name>'
 if get_option('tests')
   foreach name, source : {
     'member': 'member.cpp',
@@ -15,7 +15,7 @@ if get_option('tests')
     'crash': 'crash.cpp',
   }
     executable(
-      'xnvme-test-fs-' + name,
+      'xnvme-test-usfs-' + name,
       source,
       include_directories: [fs_inc, fs_core_inc],
       # capi takes the C interface as a program outside this project does; the others take the classes
@@ -31,22 +31,22 @@ if get_option('tests')
 endif
 
 test(
-  'fs, exports',
+  'usfs, exports',
   python3,
   args: [files('exports.py'), find_program('nm').full_path(), fs_lib],
 )
 
 # The adapters, in adapters/, are left behind where only the file system is copied to a host to be built, as
-# cijoe/scripts/xnvme_fs_build.py does; their C++ layer is tested where they are
+# cijoe/scripts/xnvme_usfs_build.py does; their C++ layer is tested where they are
 if import('fs').is_dir(meson.project_source_root() / 'adapters' / 'include')
-  # The adapters' header on top of the layer yace generates from libxnvme_fs.h, built as both standards the adapters
+  # The adapters' header on top of the layer yace generates from libxnvme_usfs.h, built as both standards the adapters
   # are built as, and run as far as it goes without a server
   adapters_inc = include_directories('../adapters/include')
   foreach std : ['c++17', 'c++20']
     test(
       'cpp, the generated layer as ' + std,
       executable(
-        'xnvme-test-fs-layer-' + std,
+        'xnvme-test-usfs-layer-' + std,
         'layer.cpp',
         include_directories: [fs_inc, adapters_inc],
         link_with: fs_lib,
@@ -56,7 +56,7 @@ if import('fs').is_dir(meson.project_source_root() / 'adapters' / 'include')
     )
   endforeach
 
-  # The layer, adapters/include/yace/xnvme_fs.hpp, is what yace generates from libxnvme_fs.h now; skipped where no
+  # The layer, adapters/include/yace/xnvme_usfs.hpp, is what yace generates from libxnvme_usfs.h now; skipped where no
   # yace that can generate it is installed, which is everywhere until yace releases what the script names
   test(
     'cpp, the generated layer is what yace generates',

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 """
-xnvme_fs_guest_bind: give the pool's controllers to the kernel's nvme driver, or back to vfio-pci
+xnvme_usfs_guest_bind: give the pool's controllers to the kernel's nvme driver, or back to vfio-pci
 =================================================================================================
 
-With HOMI stopped, binds the members named by xnvme_fs.guest.members to the driver given, so the suites after it
+With HOMI stopped, binds the members named by xnvme_usfs.guest.members to the driver given, so the suites after it
 reach them through the kernel's backends, a namespace's block or character device.
 
 Retargetable: False
@@ -15,7 +15,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from xnvme_fs_guest_prepare import bind  # noqa: E402
+from xnvme_usfs_guest_prepare import bind  # noqa: E402
 
 
 def add_args(parser: ArgumentParser):
@@ -23,7 +23,7 @@ def add_args(parser: ArgumentParser):
 
 
 def main(args, cijoe):
-    for bdf in cijoe.getconf("xnvme_fs.guest.members", []):
+    for bdf in cijoe.getconf("xnvme_usfs.guest.members", []):
         err = bind(cijoe, bdf, args.driver)
         if err:
             return err

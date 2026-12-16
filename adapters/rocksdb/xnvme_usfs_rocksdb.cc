@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: MIT
 //
-// RocksDB's FileSystem on an xnvme fs pool, reached by URI as "xnvme-fs://<pool>", e.g.
-// db_bench --fs_uri=xnvme-fs://pool0. Metadata goes through the socket of the pool's server and data through the
-// pool's members on the calling thread's queues, through libxnvme-fs as the DuckDB adapter does. RocksDB's paths
+// RocksDB's FileSystem on an xnvme usfs pool, reached by URI as "xnvme-usfs://<pool>", e.g.
+// db_bench --fs_uri=xnvme-usfs://pool0. Metadata goes through the socket of the pool's server and data through the
+// pool's members on the calling thread's queues, through libxnvme-usfs as the DuckDB adapter does. RocksDB's paths
 // name files in the pool: "/db/000012.sst" is the pool's "db/000012.sst".
 
-#include "xnvme_fs.hpp"
+#include "xnvme_usfs.hpp"
 #include "rocksdb/file_system.h"
 #include "rocksdb/utilities/object_registry.h"
 
@@ -18,7 +18,7 @@
 #include <set>
 #include <vector>
 
-namespace xnvme_fs_rocksdb {
+namespace xnvme_usfs_rocksdb {
 
 using namespace ROCKSDB_NAMESPACE;
 
@@ -38,7 +38,7 @@ static IOStatus ToStatus(const std::system_error &err) {
 	}
 }
 
-//! Runs 'f', turning a failed call of xnvme fs into the IOStatus RocksDB expects.
+//! Runs 'f', turning a failed call of xnvme usfs into the IOStatus RocksDB expects.
 template <class F>
 static IOStatus Guard(F f) {
 	try {
@@ -93,7 +93,7 @@ private:
 
 //! A read RocksDB started with ReadAsync: the request carrying it, and what to call when Poll reaps it.
 struct AsyncRead {
-	::xnvme_fs::req request = ::xnvme_fs::req_new();
+	::xnvme_usfs::req request = ::xnvme_usfs::req_new();
 	//! A copy: callers pass a request on their stack, gone by the time Poll calls them back with this one.
 	FSReadRequest req;
 	std::function<void(FSReadRequest &, void *)> cb;
@@ -101,7 +101,7 @@ struct AsyncRead {
 };
 
 //! Waits for a read's request, and fills in the read's result from it.
-static void Done(FSReadRequest &req, ::xnvme_fs::req &request) {
+static void Done(FSReadRequest &req, ::xnvme_usfs::req &request) {
 	try {
 		req.result = Slice(req.scratch, request.wait());
 		req.status = IOStatus::OK();
@@ -112,7 +112,7 @@ static void Done(FSReadRequest &req, ::xnvme_fs::req &request) {
 }
 
 //! Waits for a request whose result is reported elsewhere, or to nobody.
-static void WaitOut(::xnvme_fs::req &request) {
+static void WaitOut(::xnvme_usfs::req &request) {
 	try {
 		request.wait();
 	} catch (std::system_error &) { // NOLINT: Done reports the failure where the read is reported
@@ -135,10 +135,10 @@ public:
 	IOStatus MultiRead(FSReadRequest *reqs, size_t num_reqs, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
 			// All made before any is started: a request in flight must be waited for before it is freed
-			std::vector<::xnvme_fs::req> requests;
+			std::vector<::xnvme_usfs::req> requests;
 			requests.reserve(num_reqs);
 			for (size_t i = 0; i < num_reqs; i++) {
-				requests.push_back(::xnvme_fs::req_new());
+				requests.push_back(::xnvme_usfs::req_new());
 			}
 			std::vector<bool> started(num_reqs, false);
 			for (size_t i = 0; i < num_reqs; i++) {
@@ -230,7 +230,7 @@ public:
 			return IOStatus::OK();
 		});
 	}
-	// Like a page cache, XNVME_FS_APPEND_BUFFER holds appends past RocksDB's flush, until a sync or the close
+	// Like a page cache, XNVME_USFS_APPEND_BUFFER holds appends past RocksDB's flush, until a sync or the close
 	IOStatus Flush(const IOOptions &, IODebugContext *) override {
 		return IOStatus::OK();
 	}
@@ -296,12 +296,12 @@ private:
 	std::shared_ptr<::xnvme::fs::File> file;
 };
 
-class XnvmeFsFileSystem : public FileSystem {
+class XnvmeUsfsFileSystem : public FileSystem {
 public:
-	explicit XnvmeFsFileSystem(std::string pool_p) : pool(std::move(pool_p)) {
+	explicit XnvmeUsfsFileSystem(std::string pool_p) : pool(std::move(pool_p)) {
 	}
 	static const char *kClassName() {
-		return "XnvmeFsFileSystem";
+		return "XnvmeUsfsFileSystem";
 	}
 	const char *Name() const override {
 		return kClassName();
@@ -310,14 +310,14 @@ public:
 	IOStatus NewSequentialFile(const std::string &fname, const FileOptions &, std::unique_ptr<FSSequentialFile> *result,
 	                           IODebugContext *) override {
 		return Guard([&]() {
-			result->reset(new SequentialFile(Session()->Open(xnvme_fs_rocksdb::Name(fname), 0)));
+			result->reset(new SequentialFile(Session()->Open(xnvme_usfs_rocksdb::Name(fname), 0)));
 			return IOStatus::OK();
 		});
 	}
 	IOStatus NewRandomAccessFile(const std::string &fname, const FileOptions &options,
 	                             std::unique_ptr<FSRandomAccessFile> *result, IODebugContext *) override {
 		return Guard([&]() {
-			auto file = Session()->Open(xnvme_fs_rocksdb::Name(fname), 0);
+			auto file = Session()->Open(xnvme_usfs_rocksdb::Name(fname), 0);
 			if (options.use_mmap_reads) {
 				result->reset(new MappedFile(file));
 			} else {
@@ -329,15 +329,15 @@ public:
 	IOStatus NewWritableFile(const std::string &fname, const FileOptions &, std::unique_ptr<FSWritableFile> *result,
 	                         IODebugContext *) override {
 		return Guard([&]() {
-			auto flags = XNVME_FS_O_CREATE | XNVME_FS_O_TRUNC;
-			result->reset(new WritableFile(Session()->Open(xnvme_fs_rocksdb::Name(fname), flags)));
+			auto flags = XNVME_USFS_O_CREATE | XNVME_USFS_O_TRUNC;
+			result->reset(new WritableFile(Session()->Open(xnvme_usfs_rocksdb::Name(fname), flags)));
 			return IOStatus::OK();
 		});
 	}
 	IOStatus ReopenWritableFile(const std::string &fname, const FileOptions &, std::unique_ptr<FSWritableFile> *result,
 	                            IODebugContext *) override {
 		return Guard([&]() {
-			result->reset(new WritableFile(Session()->Open(xnvme_fs_rocksdb::Name(fname), XNVME_FS_O_CREATE)));
+			result->reset(new WritableFile(Session()->Open(xnvme_usfs_rocksdb::Name(fname), XNVME_USFS_O_CREATE)));
 			return IOStatus::OK();
 		});
 	}
@@ -349,7 +349,7 @@ public:
 
 	IOStatus FileExists(const std::string &fname, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
-			auto kind = Session()->Stat(xnvme_fs_rocksdb::Name(fname)).kind;
+			auto kind = Session()->Stat(xnvme_usfs_rocksdb::Name(fname)).kind;
 			return kind ? IOStatus::OK() : IOStatus::NotFound(fname);
 		});
 	}
@@ -357,7 +357,7 @@ public:
 	                     IODebugContext *) override {
 		auto status = Guard([&]() {
 			result->clear();
-			for (auto &e : Session()->List(xnvme_fs_rocksdb::Name(dir))) {
+			for (auto &e : Session()->List(xnvme_usfs_rocksdb::Name(dir))) {
 				result->push_back(e.name);
 			}
 			return IOStatus::OK();
@@ -367,26 +367,26 @@ public:
 	}
 	IOStatus DeleteFile(const std::string &fname, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
-			Session()->Remove(xnvme_fs_rocksdb::Name(fname));
+			Session()->Remove(xnvme_usfs_rocksdb::Name(fname));
 			return IOStatus::OK();
 		});
 	}
 	IOStatus Truncate(const std::string &fname, size_t size, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
-			Session()->Open(xnvme_fs_rocksdb::Name(fname), 0)->Truncate(size);
+			Session()->Open(xnvme_usfs_rocksdb::Name(fname), 0)->Truncate(size);
 			return IOStatus::OK();
 		});
 	}
 	IOStatus CreateDir(const std::string &dirname, const IOOptions &o, IODebugContext *d) override {
 		auto status = Guard([&]() {
-			auto kind = Session()->Stat(xnvme_fs_rocksdb::Name(dirname)).kind;
+			auto kind = Session()->Stat(xnvme_usfs_rocksdb::Name(dirname)).kind;
 			return kind ? IOStatus::IOError(dirname + " exists") : IOStatus::OK();
 		});
 		return status.ok() ? CreateDirIfMissing(dirname, o, d) : status;
 	}
 	IOStatus CreateDirIfMissing(const std::string &dirname, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
-			auto name = xnvme_fs_rocksdb::Name(dirname);
+			auto name = xnvme_usfs_rocksdb::Name(dirname);
 			if (!name.empty()) {
 				Session()->Mkdir(name);
 			}
@@ -395,13 +395,13 @@ public:
 	}
 	IOStatus DeleteDir(const std::string &dirname, const IOOptions &, IODebugContext *) override {
 		return Guard([&]() {
-			Session()->Rmdir(xnvme_fs_rocksdb::Name(dirname));
+			Session()->Rmdir(xnvme_usfs_rocksdb::Name(dirname));
 			return IOStatus::OK();
 		});
 	}
 	IOStatus GetFileSize(const std::string &fname, const IOOptions &, uint64_t *file_size, IODebugContext *) override {
 		return Guard([&]() {
-			auto st = Session()->Stat(xnvme_fs_rocksdb::Name(fname));
+			auto st = Session()->Stat(xnvme_usfs_rocksdb::Name(fname));
 			if (!st.kind) {
 				return IOStatus::PathNotFound(fname);
 			}
@@ -418,12 +418,12 @@ public:
 	IOStatus RenameFile(const std::string &src, const std::string &target, const IOOptions &,
 	                    IODebugContext *) override {
 		return Guard([&]() {
-			Session()->Rename(xnvme_fs_rocksdb::Name(src), xnvme_fs_rocksdb::Name(target));
+			Session()->Rename(xnvme_usfs_rocksdb::Name(src), xnvme_usfs_rocksdb::Name(target));
 			return IOStatus::OK();
 		});
 	}
 	IOStatus LockFile(const std::string &fname, const IOOptions &, FileLock **held, IODebugContext *) override {
-		auto name = xnvme_fs_rocksdb::Name(fname);
+		auto name = xnvme_usfs_rocksdb::Name(fname);
 		auto key = pool + "/" + name;
 		{
 			std::lock_guard<std::mutex> guard(locked_mutex);
@@ -432,7 +432,7 @@ public:
 			}
 		}
 		auto status = Guard([&]() {
-			*held = new Lock(key, Session()->Open(name, XNVME_FS_O_CREATE));
+			*held = new Lock(key, Session()->Open(name, XNVME_USFS_O_CREATE));
 			return IOStatus::OK();
 		});
 		if (!status.ok()) {
@@ -454,16 +454,16 @@ public:
 	}
 	IOStatus GetAbsolutePath(const std::string &db_path, const IOOptions &, std::string *output_path,
 	                         IODebugContext *) override {
-		*output_path = "/" + xnvme_fs_rocksdb::Name(db_path);
+		*output_path = "/" + xnvme_usfs_rocksdb::Name(db_path);
 		return IOStatus::OK();
 	}
 	IOStatus IsDirectory(const std::string &path, const IOOptions &, bool *is_dir, IODebugContext *) override {
 		return Guard([&]() {
-			auto st = Session()->Stat(xnvme_fs_rocksdb::Name(path));
+			auto st = Session()->Stat(xnvme_usfs_rocksdb::Name(path));
 			if (!st.kind) {
 				return IOStatus::PathNotFound(path);
 			}
-			*is_dir = st.kind == XNVME_FS_KIND_DIRECTORY;
+			*is_dir = st.kind == XNVME_USFS_KIND_DIRECTORY;
 			return IOStatus::OK();
 		});
 	}
@@ -508,9 +508,9 @@ private:
 	std::shared_ptr<::xnvme::fs::Session> Session() {
 		std::lock_guard<std::mutex> guard(lock);
 		if (!session || !session->Alive()) {
-			auto dir = getenv("XNVME_FS_SOCKET_DIR");
-			auto homi = getenv("XNVME_FS_HOMI_ID");
-			session = std::make_shared<::xnvme::fs::Session>(pool, dir && *dir ? dir : "/run/xnvme-fs", "",
+			auto dir = getenv("XNVME_USFS_SOCKET_DIR");
+			auto homi = getenv("XNVME_USFS_HOMI_ID");
+			session = std::make_shared<::xnvme::fs::Session>(pool, dir && *dir ? dir : "/run/xnvme-usfs", "",
 			                                                 homi && *homi ? uint32_t(strtoul(homi, nullptr, 10)) : 0);
 		}
 		return session;
@@ -521,18 +521,18 @@ private:
 	std::shared_ptr<::xnvme::fs::Session> session;
 };
 
-} // namespace xnvme_fs_rocksdb
+} // namespace xnvme_usfs_rocksdb
 
-//! Registers "xnvme-fs://<pool>" with RocksDB's object registry; RocksDB's build calls it for plugins it links in, and
-//! declares it extern "C".
-extern "C" int RegisterXnvmeFs(ROCKSDB_NAMESPACE::ObjectLibrary &library, const std::string &) {
+//! Registers "xnvme-usfs://<pool>" with RocksDB's object registry; RocksDB's build calls it for plugins it links in,
+//! and declares it extern "C".
+extern "C" int RegisterXnvmeUsfs(ROCKSDB_NAMESPACE::ObjectLibrary &library, const std::string &) {
 	using ROCKSDB_NAMESPACE::FileSystem;
 	using ROCKSDB_NAMESPACE::ObjectLibrary;
-	library.AddFactory<FileSystem>(ObjectLibrary::PatternEntry("xnvme-fs", false).AddSeparator("://", false),
-	                               [](const std::string &uri, std::unique_ptr<FileSystem> *guard, std::string *) {
-		                               guard->reset(
-		                                   new xnvme_fs_rocksdb::XnvmeFsFileSystem(uri.substr(strlen("xnvme-fs://"))));
-		                               return guard->get();
-	                               });
+	library.AddFactory<FileSystem>(
+	    ObjectLibrary::PatternEntry("xnvme-usfs", false).AddSeparator("://", false),
+	    [](const std::string &uri, std::unique_ptr<FileSystem> *guard, std::string *) {
+		    guard->reset(new xnvme_usfs_rocksdb::XnvmeUsfsFileSystem(uri.substr(strlen("xnvme-usfs://"))));
+		    return guard->get();
+	    });
 	return 1;
 }

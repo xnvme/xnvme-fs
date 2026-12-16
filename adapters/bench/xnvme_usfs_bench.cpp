@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MIT
 //
-// xnvme-fs-bench: a workload on one file of a pool, through libxnvme-fs, as an engine would drive it.
+// xnvme-usfs-bench: a workload on one file of a pool, through libxnvme-usfs, as an engine would drive it.
 //
-//   xnvme-fs-bench --pool NAME [--socket-dir DIR] [--homi-id N] [--file NAME] [--size BYTES]
+//   xnvme-usfs-bench --pool NAME [--socket-dir DIR] [--homi-id N] [--file NAME] [--size BYTES]
 //                  [--workload randread|seqread|randwrite|seqwrite|walsync] [--bs BYTES] [--threads N]
 //                  [--api sync|async] [--qd N] [--seconds S | --ops N] [--verify] [--json FILE]
 //
@@ -13,7 +13,7 @@
 // With --verify every 4 KiB sector carries its own file offset; reads check it, and after a writing workload the
 // whole file is read back and checked, so a misplaced, torn or stale sector fails the run.
 
-#include "xnvme_fs.hpp"
+#include "xnvme_usfs.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -49,9 +49,10 @@ struct Args {
 };
 
 [[noreturn]] static void Usage() {
-	fprintf(stderr, "usage: xnvme-fs-bench --pool NAME [--socket-dir DIR] [--homi-id N] [--file NAME] [--size BYTES]\n"
-	                "        [--workload randread|seqread|randwrite|seqwrite|walsync] [--bs BYTES] [--threads N]\n"
-	                "        [--api sync|async] [--qd N] [--seconds S | --ops N] [--verify] [--json FILE]\n");
+	fprintf(stderr,
+	        "usage: xnvme-usfs-bench --pool NAME [--socket-dir DIR] [--homi-id N] [--file NAME] [--size BYTES]\n"
+	        "        [--workload randread|seqread|randwrite|seqwrite|walsync] [--bs BYTES] [--threads N]\n"
+	        "        [--api sync|async] [--qd N] [--seconds S | --ops N] [--verify] [--json FILE]\n");
 	exit(64);
 }
 
@@ -76,9 +77,9 @@ static uint64_t ParseSize(const std::string &s) {
 
 static Args Parse(int argc, char **argv) {
 	Args a;
-	auto env = getenv("XNVME_FS_SOCKET_DIR");
-	a.socket_dir = env && *env ? env : "/run/xnvme-fs";
-	env = getenv("XNVME_FS_HOMI_ID");
+	auto env = getenv("XNVME_USFS_SOCKET_DIR");
+	a.socket_dir = env && *env ? env : "/run/xnvme-usfs";
+	env = getenv("XNVME_USFS_HOMI_ID");
 	a.homi_id = env && *env ? uint32_t(strtoul(env, nullptr, 10)) : 0;
 	for (int i = 1; i < argc; i++) {
 		std::string opt = argv[i];
@@ -129,8 +130,9 @@ static Args Parse(int argc, char **argv) {
 		a.bs = a.workload == "randread" || a.workload == "randwrite" || a.workload == "walsync" ? 4096 : 256 << 10;
 	}
 	if (a.bs % SECTOR || a.size % a.bs || a.size < a.bs * a.threads) {
-		fprintf(stderr, "xnvme-fs-bench: --bs is a multiple of 4 KiB, and --size a multiple of it holding a block per "
-		                "thread\n");
+		fprintf(stderr,
+		        "xnvme-usfs-bench: --bs is a multiple of 4 KiB, and --size a multiple of it holding a block per "
+		        "thread\n");
 		exit(64);
 	}
 	if (a.api == "sync") {
@@ -234,9 +236,9 @@ static void Run(const Args &a, File &file, unsigned t, ThreadResult &res, Clock:
 	}
 
 	// Asynchronous: keep qd requests in flight, polling them in turn and refilling each as it completes
-	std::vector<::xnvme_fs::req> reqs;
+	std::vector<::xnvme_usfs::req> reqs;
 	for (unsigned i = 0; i < a.qd; i++) {
-		reqs.push_back(::xnvme_fs::req_new());
+		reqs.push_back(::xnvme_usfs::req_new());
 	}
 	std::vector<uint64_t> offsets(a.qd);
 	std::vector<Clock::time_point> began(a.qd);
@@ -298,7 +300,7 @@ int main(int argc, char **argv) {
 	try {
 		auto session = std::make_shared<Session>(a.pool, a.socket_dir, "", a.homi_id);
 		bool write = a.workload == "randwrite" || a.workload == "seqwrite" || a.workload == "walsync";
-		auto file = session->Open(a.file, XNVME_FS_O_CREATE);
+		auto file = session->Open(a.file, XNVME_USFS_O_CREATE);
 
 		// Reads need a file to read: written once, stamped, in large blocks
 		if (!write && file->Size() < a.size) {
@@ -382,13 +384,13 @@ int main(int argc, char **argv) {
 			}
 		}
 		if (a.verify && !verified) {
-			fprintf(stderr, "xnvme-fs-bench: sector at %llu does not hold its stamp\n",
+			fprintf(stderr, "xnvme-usfs-bench: sector at %llu does not hold its stamp\n",
 			        (unsigned long long)all.bad_sector);
 			return 1;
 		}
 		return all.errors ? 1 : 0;
 	} catch (std::system_error &err) {
-		fprintf(stderr, "xnvme-fs-bench: %s\n", err.what());
+		fprintf(stderr, "xnvme-usfs-bench: %s\n", err.what());
 		return 1;
 	}
 }

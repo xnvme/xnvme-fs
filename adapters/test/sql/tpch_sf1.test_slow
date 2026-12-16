@@ -6,14 +6,14 @@
 #
 # SPDX-License-Identifier: MIT
 
-require xnvme_fs
+require xnvme_usfs
 
 require tpch
 
-require-env XNVME_FS_SOCKET_DIR
+require-env XNVME_USFS_SOCKET_DIR
 
 statement ok
-ATTACH 'xnvme-fs://ci/tpch_sf1.db' AS tpch;
+ATTACH 'xnvme-usfs://ci/tpch_sf1.db' AS tpch;
 
 statement ok
 USE tpch;
@@ -32,7 +32,7 @@ statement ok
 SET memory_limit = '500MB';
 
 statement ok
-SET temp_directory = 'xnvme-fs://ci/tpch_tmp';
+SET temp_directory = 'xnvme-usfs://ci/tpch_tmp';
 
 loop i 1 10
 

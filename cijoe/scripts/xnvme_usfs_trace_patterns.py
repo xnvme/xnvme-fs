@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 """
-xnvme_fs_trace_patterns: the I/O patterns in the traces the trace suite left
+xnvme_usfs_trace_patterns: the I/O patterns in the traces the trace suite left
 ============================================================================
 
-Fetches duckdb.trace and rocksdb.trace from xnvme_fs.trace_dir on the target and writes, per engine and kind of
+Fetches duckdb.trace and rocksdb.trace from xnvme_usfs.trace_dir on the target and writes, per engine and kind of
 file, these measures of its I/O patterns, to artifacts/io-patterns.md and .json:
 
   share     the kind's bytes read and written, of the engine's
@@ -160,7 +160,7 @@ def table(results):
 
 
 def main(args, cijoe):
-    trace_dir = cijoe.getconf("xnvme_fs.trace_dir", "/var/tmp/xnvme-fs-trace")
+    trace_dir = cijoe.getconf("xnvme_usfs.trace_dir", "/var/tmp/xnvme-usfs-trace")
     artifacts = Path(cijoe.output_path) / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     results = {}

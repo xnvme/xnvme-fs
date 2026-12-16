@@ -14,7 +14,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 static void WriteAll(int fd, const uint8_t *p, size_t n) {
 	while (n > 0) {
@@ -23,7 +23,7 @@ static void WriteAll(int fd, const uint8_t *p, size_t n) {
 			continue;
 		}
 		if (w <= 0) {
-			Fail(w < 0 ? errno : EPIPE, "xnvme fs: metadata socket write failed: %s", strerror(w < 0 ? errno : EPIPE));
+			Fail(w < 0 ? errno : EPIPE, "xnvme usfs: metadata socket write failed: %s", strerror(w < 0 ? errno : EPIPE));
 		}
 		p += w;
 		n -= size_t(w);
@@ -39,13 +39,13 @@ static bool ReadAll(int fd, uint8_t *p, size_t n) {
 			continue;
 		}
 		if (r < 0) {
-			Fail(errno, "xnvme fs: metadata socket read failed: %s", strerror(errno));
+			Fail(errno, "xnvme usfs: metadata socket read failed: %s", strerror(errno));
 		}
 		if (r == 0) {
 			if (got == 0) {
 				return false;
 			}
-			Fail(EPROTO, "xnvme fs: metadata socket closed inside a frame");
+			Fail(EPROTO, "xnvme usfs: metadata socket closed inside a frame");
 		}
 		got += size_t(r);
 	}
@@ -66,11 +66,11 @@ bool RecvFrame(int fd, std::vector<uint8_t> &body) {
 	}
 	uint32_t n = Reader(len, 4).U32();
 	if (n > MAX_FRAME) {
-		Fail(EPROTO, "xnvme fs: frame of %u bytes exceeds the limit", n);
+		Fail(EPROTO, "xnvme usfs: frame of %u bytes exceeds the limit", n);
 	}
 	body.resize(n);
 	if (n > 0 && !ReadAll(fd, body.data(), n)) {
-		Fail(EPROTO, "xnvme fs: metadata socket closed inside a frame");
+		Fail(EPROTO, "xnvme usfs: metadata socket closed inside a frame");
 	}
 	return true;
 }
@@ -86,18 +86,18 @@ Client::Client(const std::string &socket_path, const std::string &pool) {
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
 	if (socket_path.size() >= sizeof(addr.sun_path)) {
-		Fail(ENAMETOOLONG, "xnvme fs: socket path '%s' is too long", socket_path.c_str());
+		Fail(ENAMETOOLONG, "xnvme usfs: socket path '%s' is too long", socket_path.c_str());
 	}
 	memcpy(addr.sun_path, socket_path.data(), socket_path.size());
 	fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) {
-		Fail(errno, "xnvme fs: cannot create a socket: %s", strerror(errno));
+		Fail(errno, "xnvme usfs: cannot create a socket: %s", strerror(errno));
 	}
 	if (connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
 		int saved = errno;
 		close(fd);
 		fd = -1;
-		Fail(saved, "xnvme fs: cannot reach the pool's server for pool '%s' at '%s': %s", pool.c_str(), socket_path.c_str(),
+		Fail(saved, "xnvme usfs: cannot reach the pool's server for pool '%s' at '%s': %s", pool.c_str(), socket_path.c_str(),
 		     strerror(saved));
 	}
 	auto w = Request(Op::HELLO);
@@ -122,13 +122,13 @@ Client::~Client() {
 std::vector<uint8_t> Client::Call(const std::vector<uint8_t> &request) {
 	std::lock_guard<std::mutex> guard(lock);
 	if (fd < 0) {
-		Fail(ENOTCONN, "xnvme fs: the connection to the pool's server has failed");
+		Fail(ENOTCONN, "xnvme usfs: the connection to the pool's server has failed");
 	}
 	std::vector<uint8_t> body;
 	try {
 		SendFrame(fd, request);
 		if (!RecvFrame(fd, body)) {
-			Fail(ECONNRESET, "xnvme fs: the server closed the connection");
+			Fail(ECONNRESET, "xnvme usfs: the server closed the connection");
 		}
 	} catch (Error &) {
 		close(fd);
@@ -164,7 +164,7 @@ void Client::Close(uint64_t handle, uint64_t size) {
 }
 
 std::vector<ExtentAddr> Client::Lease(uint64_t handle, uint32_t count) {
-	XNVME_FS_TRACE("lease", "", handle, count);
+	XNVME_USFS_TRACE("lease", "", handle, count);
 	auto w = Request(Op::LEASE);
 	w.U64(handle);
 	w.U32(count);
@@ -174,7 +174,7 @@ std::vector<ExtentAddr> Client::Lease(uint64_t handle, uint32_t count) {
 }
 
 void Client::Commit(uint64_t handle, uint64_t size) {
-	XNVME_FS_TRACE("commit", "", handle, size);
+	XNVME_USFS_TRACE("commit", "", handle, size);
 	auto w = Request(Op::COMMIT);
 	w.U64(handle);
 	w.U64(size);
@@ -189,7 +189,7 @@ void Client::Truncate(uint64_t handle, uint64_t size) {
 }
 
 Stat Client::StatName(const std::string &name) {
-	XNVME_FS_TRACE("stat", name);
+	XNVME_USFS_TRACE("stat", name);
 	auto w = Request(Op::STAT);
 	w.Str(name);
 	auto body = Call(w.buf);
@@ -201,7 +201,7 @@ Stat Client::StatName(const std::string &name) {
 }
 
 Listing Client::List(const std::string &directory, uint64_t offset, uint32_t max) {
-	XNVME_FS_TRACE("list", directory, offset, max);
+	XNVME_USFS_TRACE("list", directory, offset, max);
 	auto w = Request(Op::LIST);
 	w.Str(directory);
 	w.U64(offset);
@@ -221,28 +221,28 @@ Listing Client::List(const std::string &directory, uint64_t offset, uint32_t max
 }
 
 void Client::Mkdir(const std::string &name) {
-	XNVME_FS_TRACE("mkdir", name);
+	XNVME_USFS_TRACE("mkdir", name);
 	auto w = Request(Op::MKDIR);
 	w.Str(name);
 	Call(w.buf);
 }
 
 void Client::Rmdir(const std::string &name) {
-	XNVME_FS_TRACE("rmdir", name);
+	XNVME_USFS_TRACE("rmdir", name);
 	auto w = Request(Op::RMDIR);
 	w.Str(name);
 	Call(w.buf);
 }
 
 void Client::Remove(const std::string &name) {
-	XNVME_FS_TRACE("remove", name);
+	XNVME_USFS_TRACE("remove", name);
 	auto w = Request(Op::REMOVE);
 	w.Str(name);
 	Call(w.buf);
 }
 
 void Client::Rename(const std::string &from, const std::string &to) {
-	XNVME_FS_TRACE("rename", from + ">" + to);
+	XNVME_USFS_TRACE("rename", from + ">" + to);
 	auto w = Request(Op::RENAME);
 	w.Str(from);
 	w.Str(to);
@@ -315,4 +315,4 @@ void Client::Release(uint64_t lease) {
 	Call(w.buf);
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

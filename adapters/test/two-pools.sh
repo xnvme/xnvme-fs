@@ -3,17 +3,17 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# One DuckDB process with a database on each of two pools: "ci1" on the first controller in XNVME_FS_MEMBER and "ci2"
-# on the second, each served by its own 'xnvme fs serve' with its socket in one directory. The process writes and
+# One DuckDB process with a database on each of two pools: "ci1" on the first controller in XNVME_USFS_MEMBER and "ci2"
+# on the second, each served by its own 'xnvme usfs serve' with its socket in one directory. The process writes and
 # checkpoints a table in each database and reads both back; a second process then reopens both and checks that each
-# pool holds its own database and not the other's. Takes what with-xnvme-fs.sh takes, with at least two members.
+# pool holds its own database and not the other's. Takes what with-xnvme-usfs.sh takes, with at least two members.
 #
-#   XNVME_FS_HOMI_ID=1 XNVME_FS_MEMBER="0000:01:00.0 0000:02:00.0" test/two-pools.sh
+#   XNVME_USFS_HOMI_ID=1 XNVME_USFS_MEMBER="0000:01:00.0 0000:02:00.0" test/two-pools.sh
 set -eu
 
 XNVME=${XNVME:-xnvme}
 DUCKDB=${DUCKDB:-build/release/duckdb}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xnvme-fs-two-pools.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xnvme-usfs-two-pools.XXXXXX")
 pids=""
 cleanup() {
 	for p in $pids; do kill "$p" 2>/dev/null || true; done
@@ -21,23 +21,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-backend=${XNVME_FS_BACKEND:-upcie}
-set -- ${XNVME_FS_MEMBER:-}
-if [ "$#" -lt 2 ] || { [ "$backend" = upcie ] && [ -z "${XNVME_FS_HOMI_ID:-}" ]; }; then
-	echo "$(basename "$0"): needs two members in XNVME_FS_MEMBER, and XNVME_FS_HOMI_ID for controllers held by HOMI" >&2
+backend=${XNVME_USFS_BACKEND:-upcie}
+set -- ${XNVME_USFS_MEMBER:-}
+if [ "$#" -lt 2 ] || { [ "$backend" = upcie ] && [ -z "${XNVME_USFS_HOMI_ID:-}" ]; }; then
+	echo "$(basename "$0"): needs two members in XNVME_USFS_MEMBER, and XNVME_USFS_HOMI_ID for controllers held by HOMI" >&2
 	exit 64
 fi
 member1=$1
 member2=$2
 access="--backend $backend"
-if [ -n "${XNVME_FS_HOMI_ID:-}" ]; then
-	access="$access --homi-id $XNVME_FS_HOMI_ID"
+if [ -n "${XNVME_USFS_HOMI_ID:-}" ]; then
+	access="$access --homi-id $XNVME_USFS_HOMI_ID"
 fi
 
 serve() {
-	"$XNVME" fs mkfs --pool "$1" --member "$2" $access --extent-size 1M --overwrite >/dev/null
+	"$XNVME" usfs mkfs --pool "$1" --member "$2" $access --extent-size 1M --overwrite >/dev/null
 	# The front end execs the server, so the pid is the server's
-	"$XNVME" fs serve --pool "$1" --member "$2" $access --socket "$work/$1.sock" 2>"$work/$1.log" &
+	"$XNVME" usfs serve --pool "$1" --member "$2" $access --socket "$work/$1.sock" 2>"$work/$1.log" &
 	pids="$pids $!"
 	tries=0
 	while [ ! -S "$work/$1.sock" ]; do
@@ -53,9 +53,9 @@ serve ci1 "$member1"
 serve ci2 "$member2"
 
 duck() {
-	XNVME_FS_SOCKET_DIR=$work "$DUCKDB" -noheader -list -c "LOAD xnvme_fs; $1"
+	XNVME_USFS_SOCKET_DIR=$work "$DUCKDB" -noheader -list -c "LOAD xnvme_usfs; $1"
 }
-attach="ATTACH 'xnvme-fs://ci1/one.db' AS a; ATTACH 'xnvme-fs://ci2/two.db' AS b;"
+attach="ATTACH 'xnvme-usfs://ci1/one.db' AS a; ATTACH 'xnvme-usfs://ci2/two.db' AS b;"
 want="ci1|100000|4999950000
 ci2|50000|2499950000"
 
@@ -80,10 +80,10 @@ fi
 
 # Each pool holds its own database and not the other's, and each pool's server reports its own member
 got=$(duck "SELECT
-	(SELECT count(*) FROM glob('xnvme-fs://ci1/one.db')), (SELECT count(*) FROM glob('xnvme-fs://ci1/two.db')),
-	(SELECT count(*) FROM glob('xnvme-fs://ci2/two.db')), (SELECT count(*) FROM glob('xnvme-fs://ci2/one.db'));
-	SELECT pool, member FROM xnvme_fs_pool_info('ci1') UNION ALL
-	SELECT pool, member FROM xnvme_fs_pool_info('ci2') ORDER BY pool;")
+	(SELECT count(*) FROM glob('xnvme-usfs://ci1/one.db')), (SELECT count(*) FROM glob('xnvme-usfs://ci1/two.db')),
+	(SELECT count(*) FROM glob('xnvme-usfs://ci2/two.db')), (SELECT count(*) FROM glob('xnvme-usfs://ci2/one.db'));
+	SELECT pool, member FROM xnvme_usfs_pool_info('ci1') UNION ALL
+	SELECT pool, member FROM xnvme_usfs_pool_info('ci2') ORDER BY pool;")
 want="1|0|1|0
 ci1|$member1
 ci2|$member2"
@@ -95,7 +95,7 @@ fi
 rc=0
 for p in $pids; do
 	if ! kill "$p" 2>/dev/null; then
-		echo "two-pools.sh: an 'xnvme fs serve' died during the run" >&2
+		echo "two-pools.sh: an 'xnvme usfs serve' died during the run" >&2
 		rc=1
 	fi
 	wait "$p" || true

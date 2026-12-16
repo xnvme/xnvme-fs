@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 """
-Check the command line xnvme-fs@.service starts 'xnvme fs serve' with
+Check the command line xnvme-usfs@.service starts 'xnvme usfs serve' with
 
 The unit's ExecStart is a shell script that builds the command line from the
 variables of the instance's configuration. This runs it as systemd would, '$$'
@@ -27,14 +27,14 @@ INSTANCE = "ci"
 CASES = [
     (
         "members held by a HOMI server",
-        {"XNVME_FS_MEMBER": "0000:03:00.0 0000:04:00.0", "XNVME_FS_HOMI_ID": "7"},
+        {"XNVME_USFS_MEMBER": "0000:03:00.0 0000:04:00.0", "XNVME_USFS_HOMI_ID": "7"},
         "serve --pool ci --member 0000:03:00.0 --member 0000:04:00.0 --homi-id 7"
-        " --socket /run/xnvme-fs/ci.sock",
+        " --socket /run/xnvme-usfs/ci.sock",
     ),
     (
         "members held by the kernel",
-        {"XNVME_FS_MEMBER": "/dev/nvme0n1", "XNVME_FS_OPTS": "--trace"},
-        "serve --pool ci --member /dev/nvme0n1 --socket /run/xnvme-fs/ci.sock --trace",
+        {"XNVME_USFS_MEMBER": "/dev/nvme0n1", "XNVME_USFS_OPTS": "--trace"},
+        "serve --pool ci --member /dev/nvme0n1 --socket /run/xnvme-usfs/ci.sock --trace",
     ),
 ]
 
@@ -48,11 +48,11 @@ def main(unit, libexecdir):
 
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        standin = Path(tmp) / "xnvme-fs"
+        standin = Path(tmp) / "xnvme-usfs"
         standin.write_text('#!/bin/sh\necho "$*"\n')
         standin.chmod(0o755)
 
-        line = start.group(1).replace(f"{libexecdir}/xnvme-fs", str(standin))
+        line = start.group(1).replace(f"{libexecdir}/xnvme-usfs", str(standin))
         line = line.replace("$$", "$").replace("%i", INSTANCE)
 
         for name, env, expected in CASES:

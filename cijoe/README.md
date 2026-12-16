@@ -14,14 +14,14 @@ steps. Each step is a cijoe script with the entry point `main(args, cijoe)`.
 
 ## Building
 
-The workflow `xnvme-fs-build` builds xNVMe, xnvme fs and the adapters from
-source with one step, `xnvme_fs_build`. The step copies two checkouts from
+The workflow `xnvme-usfs-build` builds xNVMe, xnvme usfs and the adapters from
+source with one step, `xnvme_usfs_build`. The step copies two checkouts from
 the machine that runs cijoe to the host, in the state they are checked out:
 
-* xNVMe, from the checkout that `XNVME_FS_XNVME` names, by default
+* xNVMe, from the checkout that `XNVME_USFS_XNVME` names, by default
   `~/git/xnvme`. The checkout must be of the branch that `XNVME_REF` in
   `.github/workflows/verify-emulated.yml` names, `wip` of safl/xnvme.
-* xnvme fs with its adapters, from this checkout with its submodules.
+* xnvme usfs with its adapters, from this checkout with its submodules.
 
 Initialize the submodules with the command below. The submodules need their
 tags `v2.0.0` and `v11.8.0`, because the build takes the version of DuckDB
@@ -32,16 +32,16 @@ from `git describe`.
 On the host, the step does the following:
 
 1. It builds xNVMe and installs it into a prefix in the directory that
-   `xnvme_fs.tree` names.
-2. It builds xnvme fs against that xNVMe and installs it into the same
-   prefix, where `xnvme fs` runs `xnvme-fs` as an extension.
+   `xnvme_usfs.tree` names.
+2. It builds xnvme usfs against that xNVMe and installs it into the same
+   prefix, where `xnvme usfs` runs `xnvme-usfs` as an extension.
 3. It builds the adapters against that prefix, with the make targets that
-   `xnvme_fs.build.targets` names. With `configs/local.toml` these are DuckDB
+   `xnvme_usfs.build.targets` names. With `configs/local.toml` these are DuckDB
    with the extension, and RocksDB's `db_bench` and tests with the plugin.
 
 With the target `rocksdb-stock`, which `configs/local.toml` does not name,
 the step also builds `db_bench` from RocksDB's source without the plugin. The
-step fails when that `db_bench` links libxnvme-fs.
+step fails when that `db_bench` links libxnvme-usfs.
 
 The file `artifacts/build.txt` of the run records both commits, the number of
 tracked files that differ from each commit, and the versions that were built.
@@ -53,24 +53,24 @@ The host needs meson, ninja, cmake, a C++ compiler, pkg-config, curl, and the
 headers of liburing, libaio and libnuma. When the host has no gflags, the
 step builds gflags v2.2.2 into the tree.
 
-## The workflow xnvme-fs-guest
+## The workflow xnvme-usfs-guest
 
-The workflow `xnvme-fs-guest` runs the test suites of the adapters through
+The workflow `xnvme-usfs-guest` runs the test suites of the adapters through
 uPCIe and HOMI without a physical drive. It boots the QEMU guest of
 systems-devenv, Ubuntu 26.10, with an IOMMU and two emulated NVMe controllers.
 The members of the pool are the two controllers. They are bound to vfio-pci
-inside the guest and served by `xnvme homi serve`. `xnvme fs serve`, DuckDB
+inside the guest and served by `xnvme homi serve`. `xnvme usfs serve`, DuckDB
 and RocksDB are clients of that HOMI server.
 
 The prefix of xNVMe, the binaries and the test data come from a tree that
-`xnvme-fs-build` built in xNVMe's image with its dependencies for Ubuntu
+`xnvme-usfs-build` built in xNVMe's image with its dependencies for Ubuntu
 26.04. The workflow runs in the host container of systems-devenv, which has
 QEMU, oras and cijoe. `configs/qemu-guest.toml` describes the guest and its
 controllers. The machine needs KVM, docker, and local storage for the tree
 and the images. `docs/reproducing.md` has the commands, which are the ones
 that `.github/workflows/verify-emulated.yml` runs.
 
-The workflow `xnvme-fs-trace` runs the trace suite alone in the same guest
+The workflow `xnvme-usfs-trace` runs the trace suite alone in the same guest
 and builds the table of I/O patterns from the trace.
 
 Neither workflow runs the test suites of the file system itself. Those are
@@ -80,15 +80,15 @@ Neither workflow runs the test suites of the file system itself. Those are
 
 `tests/test_fs.py` holds the test suites of the file system as pytest cases
 that take cijoe's `cijoe` fixture. The cases cover the reads and writes of
-the members, the C interface, `xnvme fs cp`, the command line, one client per
+the members, the C interface, `xnvme usfs cp`, the command line, one client per
 file, the FUSE view, crashes, statistics, traces, GPT partitions and md RAID
 0 sets.
 
 The cases overwrite the controllers that `configs/test-fs.toml` names. Run
 them only on a machine or a guest whose controllers may be overwritten. Run
-them as root, with `xnvme` and its extension `xnvme-fs` in `PATH`, and with
-xnvme fs built with `-Dtests=true`, which installs the programs that
-`xnvme test fs-<name>` runs.
+them as root, with `xnvme` and its extension `xnvme-usfs` in `PATH`, and with
+xnvme usfs built with `-Dtests=true`, which installs the programs that
+`xnvme test usfs-<name>` runs.
 
 ```
 pytest --config configs/test-fs.toml --output /tmp/fs-homi --homi-id 42 -k pcie tests/test_fs.py
@@ -104,6 +104,6 @@ backends.
 reduced to what `test_fs.py` uses. `configs/test-fs.toml` holds the devices
 of xNVMe's QEMU guest that carry the label `fs`.
 
-No workflow and no CI job runs these cases. The guest of `xnvme-fs-guest`
+No workflow and no CI job runs these cases. The guest of `xnvme-usfs-guest`
 has two controllers, fewer than `configs/test-fs.toml` names, and its root
 account is locked.

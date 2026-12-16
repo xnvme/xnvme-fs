@@ -1,8 +1,8 @@
 """
-xnvme fs on controllers a homi server holds, which the tests overwrite
+xnvme usfs on controllers a homi server holds, which the tests overwrite
 
 The member's own reads and writes are tested on the controller directly; the
-rest on a pool made with 'xnvme fs mkfs' and served by 'xnvme fs serve' for
+rest on a pool made with 'xnvme usfs mkfs' and served by 'xnvme usfs serve' for
 each test.
 
 A test of a pool on one controller takes the first one labelled "pcie". A test
@@ -28,32 +28,32 @@ from .conftest import (
 )
 
 POOL = "ci"
-WORK = "/tmp/xnvme-fs-test"
+WORK = "/tmp/xnvme-usfs-test"
 VIEW = f"{WORK}/view"
 
-# Where the helpers 'mkfs.xnvme-fs' and 'mount.xnvme-fs' serve a pool
-RUN = "/run/xnvme-fs"
+# Where the helpers 'mkfs.xnvme-usfs' and 'mount.xnvme-usfs' serve a pool
+RUN = "/run/xnvme-usfs"
 
-POKE = "xnvme test fs-poke"
+POKE = "xnvme test usfs-poke"
 
-# GPT partition types: the one xnvme fs takes as a member, a Linux filesystem, and Linux RAID
+# GPT partition types: the one xnvme usfs takes as a member, a Linux filesystem, and Linux RAID
 GPT_FS = "a04faa88-135a-4457-b8f6-db8bbaf344b8"
 GPT_LINUX = "0fc63daf-8483-4772-8e79-3d69d8477de4"
 GPT_RAID = "a19d880f-05fc-4d3b-a006-743f0f84911e"
 
 MIB = 1024 * 1024
 
-# What the kernel writes through an md array, and xnvme fs through the set: 8 MiB
+# What the kernel writes through an md array, and xnvme usfs through the set: 8 MiB
 # starting at a block that is not a whole chunk, so it spans the drives unevenly
 PATTERN_NBYTES = 8 * MIB
 PATTERN_BLOCK = 1283
 
 
 def _built(cijoe):
-    """Fail unless 'xnvme' runs xnvme-fs, which this project installs as its extension"""
+    """Fail unless 'xnvme' runs xnvme-usfs, which this project installs as its extension"""
 
-    err, _ = cijoe.run("xnvme fs --help")
-    assert not err, "'xnvme fs' does not run; xnvme-fs is not on xnvme's exec path"
+    err, _ = cijoe.run("xnvme usfs --help")
+    assert not err, "'xnvme usfs' does not run; xnvme-usfs is not on xnvme's exec path"
 
 
 def _served(cijoe, be_opts):
@@ -65,7 +65,7 @@ def _served(cijoe, be_opts):
     if not homi_id:
         pytest.skip(reason="Requires a homi server; pass --homi-id")
     if be_opts["be"] != "upcie":
-        pytest.skip(reason="xnvme fs opens its members with the upcie backend")
+        pytest.skip(reason="xnvme usfs opens its members with the upcie backend")
 
     return homi_id
 
@@ -119,8 +119,8 @@ def _workdir(cijoe):
 
     err, _ = cijoe.run(
         f"rm -rf {WORK} && mkdir -p {VIEW}"
-        f" && ln -s $(xnvme --exec-path)/xnvme-fs {WORK}/mkfs.xnvme-fs"
-        f" && ln -s $(xnvme --exec-path)/xnvme-fs {WORK}/mount.xnvme-fs"
+        f" && ln -s $(xnvme --exec-path)/xnvme-usfs {WORK}/mkfs.xnvme-usfs"
+        f" && ln -s $(xnvme --exec-path)/xnvme-usfs {WORK}/mount.xnvme-usfs"
     )
     assert not err
 
@@ -135,18 +135,18 @@ def _start(cijoe, pool, access, opts=""):
     # A socket a killed server left behind would pass for the one this server opens
     err, _ = cijoe.run(
         f"rm -f {WORK}/{pool}.sock;"
-        f" nohup xnvme fs serve --pool {pool} {access} --socket {WORK}/{pool}.sock {opts}"
+        f" nohup xnvme usfs serve --pool {pool} {access} --socket {WORK}/{pool}.sock {opts}"
         f" >> {WORK}/serve.log 2>&1 < /dev/null & echo $! > {WORK}/serve.pid"
     )
     assert not err
 
-    # The front end execs xnvme-fs, so the pid is the server's
+    # The front end execs xnvme-usfs, so the pid is the server's
     err, _ = cijoe.run(
         f"for i in $(seq 1 100); do [ -S {WORK}/{pool}.sock ] && exit 0;"
         f" kill -0 $(cat {WORK}/serve.pid) || break; sleep 0.1; done;"
         f" cat {WORK}/serve.log; exit 1"
     )
-    assert not err, "xnvme fs serve did not open its socket"
+    assert not err, "xnvme usfs serve did not open its socket"
 
 
 def _serve(cijoe, device, homi_id, opts=""):
@@ -157,26 +157,26 @@ def _serve(cijoe, device, homi_id, opts=""):
     _workdir(cijoe)
 
     err, _ = cijoe.run(
-        f"xnvme fs mkfs --pool {POOL} {access} --extent-size 1M --overwrite"
+        f"xnvme usfs mkfs --pool {POOL} {access} --extent-size 1M --overwrite"
     )
-    assert not err, "xnvme fs mkfs failed"
+    assert not err, "xnvme usfs mkfs failed"
 
     _start(cijoe, POOL, access, opts)
 
-    return f"XNVME_FS_SOCKET_DIR={WORK} XNVME_FS_HOMI_ID={homi_id}"
+    return f"XNVME_USFS_SOCKET_DIR={WORK} XNVME_USFS_HOMI_ID={homi_id}"
 
 
 def _stop(cijoe):
     """Stop the server; fail if it died during the test or does not stop on SIGTERM"""
 
     err, _ = cijoe.run(f"kill $(cat {WORK}/serve.pid)")
-    assert not err, "xnvme fs serve died during the test"
+    assert not err, "xnvme usfs serve died during the test"
 
     err, _ = cijoe.run(
         f"for i in $(seq 1 100); do kill -0 $(cat {WORK}/serve.pid) 2>/dev/null || exit 0;"
         f" sleep 0.1; done; exit 1"
     )
-    assert not err, "xnvme fs serve did not stop on SIGTERM"
+    assert not err, "xnvme usfs serve did not stop on SIGTERM"
 
     cijoe.run(f"cat {WORK}/serve.log")
 
@@ -297,7 +297,7 @@ def _md_holds(cijoe, array, devs, offset, name):
         f" | cmp - {WORK}/{name}"
     )
     cijoe.run(f"mdadm --stop {array}")
-    assert not err, f"{array} does not hold what xnvme fs wrote to the set"
+    assert not err, f"{array} does not hold what xnvme usfs wrote to the set"
 
 
 def _poke_holds(cijoe, poke, offset, name):
@@ -321,9 +321,9 @@ def _poke_write(cijoe, poke, offset, name):
 
 def _mount(cijoe, env, member):
     err, _ = cijoe.run(
-        f"{env} {WORK}/mount.xnvme-fs {member} {VIEW} && mountpoint -q {VIEW}"
+        f"{env} {WORK}/mount.xnvme-usfs {member} {VIEW} && mountpoint -q {VIEW}"
     )
-    assert not err, "mount.xnvme-fs returned without the view mounted"
+    assert not err, "mount.xnvme-usfs returned without the view mounted"
 
 
 def _unmount(cijoe, label):
@@ -333,28 +333,28 @@ def _unmount(cijoe, label):
         f"umount {VIEW} && for i in $(seq 1 100); do [ -S {RUN}/{label}.sock ] || exit 0; sleep 0.1; done;"
         f" cat {RUN}/{label}.log; exit 1"
     )
-    assert not err, f"xnvme fs still serves '{label}' after the view was unmounted"
+    assert not err, f"xnvme usfs still serves '{label}' after the view was unmounted"
 
 
 def _mounted_pool_keeps_a_file(cijoe, env, member, label):
     """Format the member, mount it, write a file, and read it back after unmounting and mounting again"""
 
-    err, _ = cijoe.run(f"{env} {WORK}/mkfs.xnvme-fs -L {label} -f {member}")
-    assert not err, "mkfs.xnvme-fs failed"
+    err, _ = cijoe.run(f"{env} {WORK}/mkfs.xnvme-usfs -L {label} -f {member}")
+    assert not err, "mkfs.xnvme-usfs failed"
 
     _mount(cijoe, env, member)
     # Not a multiple of the block size, and larger than an extent
     err, _ = cijoe.run(
         f"head -c 5242883 /dev/urandom > {WORK}/in.bin"
-        f" && {env} xnvme fs cp {label} in {WORK}/in.bin t.db && cmp {VIEW}/t.db {WORK}/in.bin"
+        f" && {env} xnvme usfs cp {label} in {WORK}/in.bin t.db && cmp {VIEW}/t.db {WORK}/in.bin"
     )
     assert not err, "the view does not show the file written to the pool"
-    _fails(cijoe, f"{env} {WORK}/mount.xnvme-fs {member} {VIEW}", "already mounted")
+    _fails(cijoe, f"{env} {WORK}/mount.xnvme-usfs {member} {VIEW}", "already mounted")
     _unmount(cijoe, label)
 
     _mount(cijoe, env, member)
     err, _ = cijoe.run(
-        f"{env} xnvme fs cp {label} out t.db {WORK}/out.bin && cmp {WORK}/in.bin {WORK}/out.bin"
+        f"{env} xnvme usfs cp {label} out t.db {WORK}/out.bin && cmp {WORK}/in.bin {WORK}/out.bin"
     )
     assert not err, "the pool lost the file over an unmount"
     _unmount(cijoe, label)
@@ -366,7 +366,7 @@ def test_member(cijoe, device, be_opts, cli_args):
 
     homi_id = _served(cijoe, be_opts)
 
-    err, _ = cijoe.run(f"xnvme test fs-member {device['uri']} {homi_id}")
+    err, _ = cijoe.run(f"xnvme test usfs-member {device['uri']} {homi_id}")
     assert not err
 
 
@@ -378,10 +378,10 @@ def test_capi(cijoe, device, be_opts, cli_args):
     env = _serve(cijoe, device, homi_id)
 
     try:
-        err, _ = cijoe.run(f"{env} xnvme test fs-capi {POOL}")
+        err, _ = cijoe.run(f"{env} xnvme test usfs-capi {POOL}")
         assert not err, "the C interface failed with appends written through"
 
-        err, _ = cijoe.run(f"{env} XNVME_FS_APPEND_BUFFER=1 xnvme test fs-capi {POOL}")
+        err, _ = cijoe.run(f"{env} XNVME_USFS_APPEND_BUFFER=1 xnvme test usfs-capi {POOL}")
         assert not err, "the C interface failed with appends held until a sync"
     finally:
         _stop(cijoe)
@@ -395,7 +395,7 @@ def test_index(cijoe, device, be_opts, cli_args):
     env = _serve(cijoe, device, homi_id)
 
     try:
-        err, _ = cijoe.run(f"{env} xnvme test fs-index {POOL}")
+        err, _ = cijoe.run(f"{env} xnvme test usfs-index {POOL}")
         assert not err
     finally:
         _stop(cijoe)
@@ -403,7 +403,7 @@ def test_index(cijoe, device, be_opts, cli_args):
 
 @xnvme_parametrize(labels=["pcie"], opts=["be"])
 def test_cp(cijoe, device, be_opts, cli_args):
-    """'xnvme fs cp' copies a file into the pool and back out, byte for byte"""
+    """'xnvme usfs cp' copies a file into the pool and back out, byte for byte"""
 
     homi_id = _served(cijoe, be_opts)
     env = _serve(cijoe, device, homi_id)
@@ -412,22 +412,22 @@ def test_cp(cijoe, device, be_opts, cli_args):
     try:
         err, _ = cijoe.run(
             f"head -c 5242883 /dev/urandom > {WORK}/in.bin"
-            f" && {env} xnvme fs cp {POOL} in {WORK}/in.bin copied.bin"
-            f" && {env} xnvme fs cp {POOL} out copied.bin {WORK}/out.bin"
+            f" && {env} xnvme usfs cp {POOL} in {WORK}/in.bin copied.bin"
+            f" && {env} xnvme usfs cp {POOL} out copied.bin {WORK}/out.bin"
             f" && cmp {WORK}/in.bin {WORK}/out.bin"
         )
         assert not err, "the file copied out differs from the one copied in"
 
         # A failure says which errno and what the library made of it
-        _fails(cijoe, f"{env} xnvme fs cp {POOL} out nosuch.bin /dev/null", "No such")
+        _fails(cijoe, f"{env} xnvme usfs cp {POOL} out nosuch.bin /dev/null", "No such")
         _fails(
-            cijoe, f"{env} xnvme fs cp {POOL} out nosuch.bin /dev/null", "'nosuch.bin'"
+            cijoe, f"{env} xnvme usfs cp {POOL} out nosuch.bin /dev/null", "'nosuch.bin'"
         )
 
-        # Without XNVME_FS_SOCKET_DIR, the pool's socket is where the unit puts it
+        # Without XNVME_USFS_SOCKET_DIR, the pool's socket is where the unit puts it
         _fails(
             cijoe,
-            f"XNVME_FS_HOMI_ID={homi_id} xnvme fs cp nosuch in {WORK}/in.bin copied.bin",
+            f"XNVME_USFS_HOMI_ID={homi_id} xnvme usfs cp nosuch in {WORK}/in.bin copied.bin",
             f"{RUN}/nosuch.sock",
         )
     finally:
@@ -436,18 +436,18 @@ def test_cp(cijoe, device, be_opts, cli_args):
 
 @xnvme_parametrize(labels=["pcie", "fs"], opts=["be"])
 def test_cli(cijoe, device, be_opts, cli_args):
-    """What 'xnvme fs' accepts and refuses: formatting, damaged superblocks and tables, one server per pool"""
+    """What 'xnvme usfs' accepts and refuses: formatting, damaged superblocks and tables, one server per pool"""
 
     homi_id = _served(cijoe, be_opts)
     m0, m1 = _controllers(2)
     _workdir(cijoe)
 
     def fs(command, pool, members, opts=""):
-        return f"xnvme fs {command} --pool {pool} {_access(members, homi_id)} {opts}"
+        return f"xnvme usfs {command} --pool {pool} {_access(members, homi_id)} {opts}"
 
     def mkfs(pool, members):
         err, _ = cijoe.run(fs("mkfs", pool, members, "--extent-size 1M --overwrite"))
-        assert not err, "xnvme fs mkfs failed"
+        assert not err, "xnvme usfs mkfs failed"
 
     def poke(offset, hexbytes):
         err, _ = cijoe.run(f"{POKE} {m0} {homi_id} {offset} {hexbytes}")
@@ -469,20 +469,20 @@ def test_cli(cijoe, device, be_opts, cli_args):
     _fails(cijoe, fs("info", "q", [m0]), "belongs to pool 'p', not 'q'")
 
     # Asked for, the usage goes to stdout and is no failure; a command line not understood is one
-    err, _ = cijoe.run("xnvme fs --help 2> /dev/null | grep -q '^usage: xnvme fs mkfs'")
-    assert not err, "xnvme fs --help did not print the usage to stdout"
-    err, _ = cijoe.run("xnvme fs --help > /dev/null")
-    assert not err, "xnvme fs --help failed"
-    _fails(cijoe, "xnvme fs info --nosuch x", "usage: xnvme fs mkfs")
+    err, _ = cijoe.run("xnvme usfs --help 2> /dev/null | grep -q '^usage: xnvme usfs mkfs'")
+    assert not err, "xnvme usfs --help did not print the usage to stdout"
+    err, _ = cijoe.run("xnvme usfs --help > /dev/null")
+    assert not err, "xnvme usfs --help failed"
+    _fails(cijoe, "xnvme usfs info --nosuch x", "usage: xnvme usfs mkfs")
 
-    # The HOMI id comes from XNVME_FS_HOMI_ID where --homi-id is not given
+    # The HOMI id comes from XNVME_USFS_HOMI_ID where --homi-id is not given
     err, _ = cijoe.run(
-        f"XNVME_FS_HOMI_ID={homi_id} xnvme fs info --pool p --member {m0}"
+        f"XNVME_USFS_HOMI_ID={homi_id} xnvme usfs info --pool p --member {m0}"
     )
-    assert not err, "xnvme fs info did not take the HOMI id from XNVME_FS_HOMI_ID"
+    assert not err, "xnvme usfs info did not take the HOMI id from XNVME_USFS_HOMI_ID"
     _fails(
         cijoe,
-        f"env -u XNVME_FS_HOMI_ID xnvme fs info --pool p --member {m0}",
+        f"env -u XNVME_USFS_HOMI_ID xnvme usfs info --pool p --member {m0}",
         "set the HOMI id",
     )
     _fails(
@@ -526,12 +526,12 @@ def test_cli(cijoe, device, be_opts, cli_args):
     try:
         socket = f"--socket {WORK}/p2.sock"
         _fails(
-            cijoe, fs("serve", "p", [m0], socket), "in use by another 'xnvme fs serve'"
+            cijoe, fs("serve", "p", [m0], socket), "in use by another 'xnvme usfs serve'"
         )
         _fails(
             cijoe,
             fs("mkfs", "p", [m0], "--overwrite"),
-            "in use by another 'xnvme fs serve'",
+            "in use by another 'xnvme usfs serve'",
         )
         _fails(
             cijoe, fs("serve", "q", [m1], f"--socket {WORK}/p.sock"), "already served"
@@ -540,8 +540,8 @@ def test_cli(cijoe, device, be_opts, cli_args):
         # A client that asks the server for another pool than the one it serves
         _fails(
             cijoe,
-            f"ln -sf p.sock {WORK}/q.sock && XNVME_FS_SOCKET_DIR={WORK}"
-            f" XNVME_FS_HOMI_ID={homi_id} xnvme fs cp q out none /dev/null",
+            f"ln -sf p.sock {WORK}/q.sock && XNVME_USFS_SOCKET_DIR={WORK}"
+            f" XNVME_USFS_HOMI_ID={homi_id} xnvme usfs cp q out none /dev/null",
             "this server serves pool 'p', not 'q'",
         )
     finally:
@@ -554,7 +554,7 @@ def test_hold(cijoe, device, be_opts, cli_args):
 
     homi_id = _served(cijoe, be_opts)
     env = _serve(cijoe, device, homi_id)
-    hold = f"{env} xnvme test fs-hold {POOL} held.txt"
+    hold = f"{env} xnvme test usfs-hold {POOL} held.txt"
 
     try:
         # The front end execs the test, so the pid is the holder's
@@ -569,7 +569,7 @@ def test_hold(cijoe, device, be_opts, cli_args):
 
         _kill(cijoe, f"{WORK}/hold.pid")
         err, _ = cijoe.run(
-            f'{env} xnvme fs cp {POOL} out held.txt {WORK}/held.txt && [ "$(cat {WORK}/held.txt)" = first ]'
+            f'{env} xnvme usfs cp {POOL} out held.txt {WORK}/held.txt && [ "$(cat {WORK}/held.txt)" = first ]'
         )
         assert not err, "the file did not survive its holder being killed"
     finally:
@@ -592,8 +592,8 @@ def test_view(cijoe, device, be_opts, cli_args):
     stopped = False
     try:
         check(
-            f'[ "$(findmnt -n -o FSTYPE {VIEW})" = fuse.xnvme-fs ]',
-            "the view is not mounted as fuse.xnvme-fs",
+            f'[ "$(findmnt -n -o FSTYPE {VIEW})" = fuse.xnvme-usfs ]',
+            "the view is not mounted as fuse.xnvme-usfs",
         )
         check(
             f'[ "$(findmnt -n -o OPTIONS {VIEW} | cut -d, -f1)" = ro ]',
@@ -604,8 +604,8 @@ def test_view(cijoe, device, be_opts, cli_args):
         # Not a multiple of the block size, and larger than an extent, so reading it whole spans extents
         check(
             f"head -c 3000017 /dev/urandom > {WORK}/v.bin && head -c 4096 /dev/urandom > {WORK}/w.bin"
-            f" && {env} xnvme fs cp {POOL} in {WORK}/v.bin v.db"
-            f" && {env} xnvme fs cp {POOL} in {WORK}/w.bin sub/w.db",
+            f" && {env} xnvme usfs cp {POOL} in {WORK}/v.bin v.db"
+            f" && {env} xnvme usfs cp {POOL} in {WORK}/w.bin sub/w.db",
             "could not write the files",
         )
         check(
@@ -640,7 +640,7 @@ def test_view(cijoe, device, be_opts, cli_args):
         # The kernel keeps a file's attributes for a minute; the server has it drop them when the size changes, so
         # a file that grew shows its new size at once
         check(
-            f"head -c 7000001 /dev/urandom > {WORK}/v.bin && {env} xnvme fs cp {POOL} in {WORK}/v.bin v.db"
+            f"head -c 7000001 /dev/urandom > {WORK}/v.bin && {env} xnvme usfs cp {POOL} in {WORK}/v.bin v.db"
             f' && [ "$(stat -c %s {VIEW}/v.db)" = 7000001 ]',
             "v.db does not show its new size after growing",
         )
@@ -648,11 +648,11 @@ def test_view(cijoe, device, be_opts, cli_args):
         _stop(cijoe)
         stopped = True
         check(
-            f"grep -q 'xnvme-fs: stopped' {WORK}/serve.log",
-            "xnvme fs serve did not stop cleanly",
+            f"grep -q 'xnvme-usfs: stopped' {WORK}/serve.log",
+            "xnvme usfs serve did not stop cleanly",
         )
         check(
-            f"! findmnt {VIEW}", "the view stayed mounted after xnvme fs serve stopped"
+            f"! findmnt {VIEW}", "the view stayed mounted after xnvme usfs serve stopped"
         )
     finally:
         if not stopped:
@@ -673,7 +673,7 @@ def test_crash(cijoe, device, be_opts, cli_args):
     homi_id = _served(cijoe, be_opts)
     env = _serve(cijoe, device, homi_id, "--trace")
     access = _access([device["uri"]], homi_id)
-    crash = f"{env} xnvme test fs-crash {POOL}"
+    crash = f"{env} xnvme test usfs-crash {POOL}"
 
     seed = random.randrange(1 << 32)
     rng = random.Random(seed)
@@ -728,14 +728,14 @@ def test_crash(cijoe, device, be_opts, cli_args):
 
 @xnvme_parametrize(labels=["pcie"], opts=["be"])
 def test_stats(cijoe, device, be_opts, cli_args):
-    """The I/O statistics a client samples with XNVME_FS_STATS count its reads and writes per member"""
+    """The I/O statistics a client samples with XNVME_USFS_STATS count its reads and writes per member"""
 
     homi_id = _served(cijoe, be_opts)
     env = _serve(cijoe, device, homi_id)
 
     try:
         err, state = cijoe.run(
-            f"{env} XNVME_FS_STATS={WORK}/stats xnvme test fs-capi {POOL} > /dev/null && cat {WORK}/stats"
+            f"{env} XNVME_USFS_STATS={WORK}/stats xnvme test usfs-capi {POOL} > /dev/null && cat {WORK}/stats"
         )
         assert not err
     finally:
@@ -767,16 +767,16 @@ def test_stats(cijoe, device, be_opts, cli_args):
 
 @xnvme_parametrize(labels=["pcie"], opts=["be"])
 def test_trace(cijoe, device, be_opts, cli_args):
-    """The operations clients ask of the pool, traced by the library into the file XNVME_FS_TRACE names"""
+    """The operations clients ask of the pool, traced by the library into the file XNVME_USFS_TRACE names"""
 
     homi_id = _served(cijoe, be_opts)
     env = _serve(cijoe, device, homi_id)
-    env = f"{env} XNVME_FS_TRACE={WORK}/trace"
+    env = f"{env} XNVME_USFS_TRACE={WORK}/trace"
 
     # Two processes append to the one file
     try:
         err, state = cijoe.run(
-            f"{env} xnvme test fs-capi {POOL} > /dev/null && {env} xnvme test fs-crash {POOL} write 60 > /dev/null"
+            f"{env} xnvme test usfs-capi {POOL} > /dev/null && {env} xnvme test usfs-crash {POOL} write 60 > /dev/null"
             f" && cat {WORK}/trace"
         )
         assert not err
@@ -844,7 +844,7 @@ def test_queues(cijoe, device, be_opts, cli_args):
 @xnvme_parametrize(labels=["pcie", "fs"], opts=["be"])
 def test_partition(cijoe, device, be_opts, cli_args):
     """
-    'mkfs.xnvme-fs' and 'mount.xnvme-fs' on a GPT partition of a controller, beside a partition with ext4 on it:
+    'mkfs.xnvme-usfs' and 'mount.xnvme-usfs' on a GPT partition of a controller, beside a partition with ext4 on it:
     the pool formatted, mounted, written, unmounted and mounted again with the file kept; partitions of another type
     or past the table refused; and the ext4 partition's bytes unchanged
     """
@@ -853,8 +853,8 @@ def test_partition(cijoe, device, be_opts, cli_args):
     _require(cijoe, "sfdisk", "wipefs", "mkfs.ext4")
     _require_fuse(cijoe)
     (bdf,) = _controllers(1)
-    env = f"XNVME_FS_SOCKET_DIR={RUN} XNVME_FS_HOMI_ID={homi_id}"
-    mkfs = f"{env} {WORK}/mkfs.xnvme-fs -L parts"
+    env = f"XNVME_USFS_SOCKET_DIR={RUN} XNVME_USFS_HOMI_ID={homi_id}"
+    mkfs = f"{env} {WORK}/mkfs.xnvme-usfs -L parts"
     _workdir(cijoe)
 
     try:
@@ -870,8 +870,8 @@ def test_partition(cijoe, device, be_opts, cli_args):
         sha256 = _word(cijoe, f"sha256sum {dev}p1 | cut -d' ' -f1")
         _to_homi(cijoe, be_opts)
 
-        _fails(cijoe, f"{mkfs} {bdf}/p1", "is not an xnvme fs partition")
-        _fails(cijoe, f"{mkfs} {bdf}/p3", "is not an xnvme fs partition")
+        _fails(cijoe, f"{mkfs} {bdf}/p1", "is not an xnvme usfs partition")
+        _fails(cijoe, f"{mkfs} {bdf}/p3", "is not an xnvme usfs partition")
         _fails(cijoe, f"{mkfs} {bdf}/p1000", "entries")
 
         _mounted_pool_keeps_a_file(cijoe, env, f"{bdf}/p2", "parts")
@@ -890,17 +890,17 @@ def test_partition(cijoe, device, be_opts, cli_args):
 def test_stripe(cijoe, device, be_opts, cli_args):
     """
     A pool member that is an md RAID 0 set, made with mdadm on a Linux RAID partition of each of two controllers:
-    the bytes the kernel wrote through the array read back through xnvme fs, damaged and foreign md superblocks and
-    the sets xnvme fs cannot map refused, the set formatted, mounted and written, many threads' queues on it at once,
-    and the bytes xnvme fs wrote read back through the kernel's array
+    the bytes the kernel wrote through the array read back through xnvme usfs, damaged and foreign md superblocks and
+    the sets xnvme usfs cannot map refused, the set formatted, mounted and written, many threads' queues on it at once,
+    and the bytes xnvme usfs wrote read back through the kernel's array
     """
 
     homi_id = _served(cijoe, be_opts)
     _require(cijoe, "sfdisk", "wipefs", "mdadm")
     _require_fuse(cijoe)
     c0, c1 = _controllers(2)
-    env = f"XNVME_FS_SOCKET_DIR={RUN} XNVME_FS_HOMI_ID={homi_id}"
-    mkfs = f"{env} {WORK}/mkfs.xnvme-fs -L stripe -f"
+    env = f"XNVME_USFS_SOCKET_DIR={RUN} XNVME_USFS_HOMI_ID={homi_id}"
+    mkfs = f"{env} {WORK}/mkfs.xnvme-usfs -L stripe -f"
     array = "/dev/md127"
     _workdir(cijoe)
 
@@ -942,7 +942,7 @@ def test_stripe(cijoe, device, be_opts, cli_args):
         )
         _md_create(cijoe, array, [f"{d1}p2", f"{d0}p1"], opts="--chunk=64")
         size = _md_pattern(cijoe, array, "kernel.bin")
-        # The sets xnvme fs refuses: RAID 1, RAID 0 of drives of unequal size, and RAID 0 that is sound until its
+        # The sets xnvme usfs refuses: RAID 1, RAID 0 of drives of unequal size, and RAID 0 that is sound until its
         # superblocks are made to disagree below; md never rewrites the superblocks of a RAID 0 set while it runs
         for number, (level, devs) in enumerate(
             [
@@ -965,7 +965,7 @@ def test_stripe(cijoe, device, be_opts, cli_args):
         _fails(cijoe, f"{mkfs} {c0}/p1+{c0}/p1", "is named twice")
         _fails(cijoe, poke(f"{c0}/p1+{c0}/p1", "0 --read 4096"), "hold the same place")
         _fails(cijoe, f"{mkfs} {c0}/p1+{not_md}", "holds no md superblock")
-        _fails(cijoe, f"{mkfs} {c0}/p1", "is not an xnvme fs partition")
+        _fails(cijoe, f"{mkfs} {c0}/p1", "is not an xnvme usfs partition")
         _fails(cijoe, poke(mirror, "0 --read 4096"), "of level 1; only RAID 0")
         _fails(cijoe, poke(unequal, "0 --read 4096"), "differ in size")
 
@@ -1016,7 +1016,7 @@ def test_stripe(cijoe, device, be_opts, cli_args):
 def test_stripe_wide(cijoe, device, be_opts, cli_args):
     """
     An md RAID 0 set of a partition of each of four controllers, named in another order than mdadm made the set
-    from: what the kernel wrote reads back through xnvme fs, a pool on the set keeps a file, and what xnvme fs wrote
+    from: what the kernel wrote reads back through xnvme usfs, a pool on the set keeps a file, and what xnvme usfs wrote
     reads back through the kernel's array
     """
 
@@ -1024,7 +1024,7 @@ def test_stripe_wide(cijoe, device, be_opts, cli_args):
     _require(cijoe, "sfdisk", "wipefs", "mdadm")
     _require_fuse(cijoe)
     bdfs = _controllers(4)
-    env = f"XNVME_FS_SOCKET_DIR={RUN} XNVME_FS_HOMI_ID={homi_id}"
+    env = f"XNVME_USFS_SOCKET_DIR={RUN} XNVME_USFS_HOMI_ID={homi_id}"
     array = "/dev/md125"
     poke = f"{POKE} {'+'.join(f'{bdf}/p1' for bdf in bdfs)} {homi_id}"
     _workdir(cijoe)
@@ -1057,7 +1057,7 @@ def test_stripe_wide(cijoe, device, be_opts, cli_args):
 def test_stripe_whole(cijoe, device, be_opts, cli_args):
     """
     An md RAID 0 set of two whole namespaces, with mdadm's default chunk: what the kernel wrote reads back through
-    xnvme fs, and what xnvme fs wrote reads back through the kernel's array
+    xnvme usfs, and what xnvme usfs wrote reads back through the kernel's array
     """
 
     homi_id = _served(cijoe, be_opts)
@@ -1087,7 +1087,7 @@ def test_stripe_whole(cijoe, device, be_opts, cli_args):
 def test_stripe_kernel(cijoe, device, be_opts, cli_args):
     """
     An md RAID 0 set of two whole namespaces reached through the kernel's nvme driver, for each backend that does:
-    what the kernel wrote through the array reads back through xnvme fs, what xnvme fs wrote reads back through the
+    what the kernel wrote through the array reads back through xnvme usfs, what xnvme usfs wrote reads back through the
     array, and a pool on the set keeps a file
     """
 
@@ -1111,8 +1111,8 @@ def test_stripe_kernel(cijoe, device, be_opts, cli_args):
                 else blocks
             )
             member = "+".join(devs)
-            env = f"XNVME_FS_BACKEND={backend} XNVME_FS_SOCKET_DIR={WORK}"
-            poke = f"XNVME_FS_BACKEND={backend} {POKE} {member} 0"
+            env = f"XNVME_USFS_BACKEND={backend} XNVME_USFS_SOCKET_DIR={WORK}"
+            poke = f"XNVME_USFS_BACKEND={backend} {POKE} {member} 0"
             access = f"--member {member} --backend {backend}"
             _workdir(cijoe)
 
@@ -1128,15 +1128,15 @@ def test_stripe_kernel(cijoe, device, be_opts, cli_args):
             _md_holds(cijoe, array, blocks, offset, "fs.bin")
 
             err, _ = cijoe.run(
-                f"xnvme fs mkfs --pool {POOL} {access} --extent-size 1M --overwrite"
+                f"xnvme usfs mkfs --pool {POOL} {access} --extent-size 1M --overwrite"
             )
-            assert not err, f"xnvme fs mkfs failed through {backend}"
+            assert not err, f"xnvme usfs mkfs failed through {backend}"
             _start(cijoe, POOL, access)
             try:
                 err, _ = cijoe.run(
                     f"head -c 5242883 /dev/urandom > {WORK}/in.bin"
-                    f" && {env} xnvme fs cp {POOL} in {WORK}/in.bin t.db"
-                    f" && {env} xnvme fs cp {POOL} out t.db {WORK}/out.bin"
+                    f" && {env} xnvme usfs cp {POOL} in {WORK}/in.bin t.db"
+                    f" && {env} xnvme usfs cp {POOL} out t.db {WORK}/out.bin"
                     f" && cmp {WORK}/in.bin {WORK}/out.bin"
                 )
                 assert not err, f"a pool on the set lost a file through {backend}"

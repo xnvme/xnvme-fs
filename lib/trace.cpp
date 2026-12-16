@@ -14,7 +14,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 namespace {
 struct Tracer {
@@ -22,7 +22,7 @@ struct Tracer {
 	std::chrono::steady_clock::time_point began;
 
 	Tracer() {
-		auto path = getenv("XNVME_FS_TRACE");
+		auto path = getenv("XNVME_USFS_TRACE");
 		if (path && *path) {
 			fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 		}
@@ -56,4 +56,4 @@ void TraceOp(const char *op, const std::string &name, uint64_t offset, uint64_t 
 	}
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

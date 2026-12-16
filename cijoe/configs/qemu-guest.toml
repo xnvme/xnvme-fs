@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Simon A. F. Lund <os@safl.dk>
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# A QEMU guest with two emulated NVMe controllers, for running xnvme fs through uPCIe and HOMI on a machine without
+# A QEMU guest with two emulated NVMe controllers, for running xnvme usfs through uPCIe and HOMI on a machine without
 # a drive to spare, and in CI. The guest has an IOMMU, so its controllers can be bound to vfio-pci inside it.
 #
-# The images are written under XNVME_FS_GUEST_ROOT, which must be local storage (/mnt on a GitHub runner), not a
+# The images are written under XNVME_USFS_GUEST_ROOT, which must be local storage (/mnt on a GitHub runner), not a
 # network file system. The guest image and the scripts that boot it with the rig below are systems-devenv's, so the
 # workflows run in the host container of systems-devenv, which has QEMU, oras and cijoe. The release of systems-devenv
 # is the one that the wip branch of safl/xnvme pins.
@@ -20,14 +20,14 @@ port = 4210
 
 [qemu]
 img_bin = "qemu-img"
-default_guest = "xnvme_fs"
+default_guest = "xnvme_usfs"
 default_systemimage = "ubuntu-2610-devenv-x86_64"
 
 [qemu.systems.x86_64]
 bin = "qemu-system-x86_64"
 
-[qemu.guests.xnvme_fs]
-path = "{{ local.env.XNVME_FS_GUEST_ROOT }}/xnvme_fs"
+[qemu.guests.xnvme_usfs]
+path = "{{ local.env.XNVME_USFS_GUEST_ROOT }}/xnvme_usfs"
 system_label = "x86_64"
 system_args.kwa = {cpu = "host", smp = 4, m = "8G", accel = "kvm"}
 system_args.raw = """\
@@ -39,7 +39,7 @@ system_args.tcp_forward = {host = 4210, guest = 22}
 [system-imaging.images.ubuntu-2610-devenv-x86_64]
 system_label = "x86_64"
 oras.url = "oras://ghcr.io/refenv/systems-devenv/guest-ubuntu-2610:v0.19.0"
-disk.path = "{{ local.env.XNVME_FS_GUEST_ROOT }}/system_imaging/ubuntu-2610-devenv-v0.19.0-x86_64.qcow2"
+disk.path = "{{ local.env.XNVME_USFS_GUEST_ROOT }}/system_imaging/ubuntu-2610-devenv-v0.19.0-x86_64.qcow2"
 
 # The rig that rig_guest_start of systems-devenv reads: two NVM controllers, each with one namespace of 4 KiB blocks.
 # Each controller is on a PCIe root port of its own, so the guest enumerates them as 0000:01:00.0 and 0000:02:00.0.
@@ -49,25 +49,25 @@ disk.path = "{{ local.env.XNVME_FS_GUEST_ROOT }}/system_imaging/ubuntu-2610-deve
 [rig.devices.nvme0]
 provider = "qemu"
 device = "nvme,mdts=7,ioeventfd=on"
-serial = "xnvmefs0"
-drives = ["id=nvme0n1,file={{ local.env.XNVME_FS_GUEST_ROOT }}/xnvme_fs/nvme0n1.img,format=raw,if=none,discard=on,detect-zeroes=unmap,cache=none,aio=threads"]
+serial = "xnvmeusfs0"
+drives = ["id=nvme0n1,file={{ local.env.XNVME_USFS_GUEST_ROOT }}/xnvme_usfs/nvme0n1.img,format=raw,if=none,discard=on,detect-zeroes=unmap,cache=none,aio=threads"]
 children = ["nvme-ns,drive=nvme0n1,nsid=1,logical_block_size=4096,physical_block_size=4096"]
-image = {path = "{{ local.env.XNVME_FS_GUEST_ROOT }}/xnvme_fs/nvme0n1.img", size = "{{ local.env.get('XNVME_FS_GUEST_DRIVE', '8G') }}"}
+image = {path = "{{ local.env.XNVME_USFS_GUEST_ROOT }}/xnvme_usfs/nvme0n1.img", size = "{{ local.env.get('XNVME_USFS_GUEST_DRIVE', '8G') }}"}
 
 [rig.devices.nvme1]
 provider = "qemu"
 device = "nvme,mdts=7,ioeventfd=on"
-serial = "xnvmefs1"
-drives = ["id=nvme1n1,file={{ local.env.XNVME_FS_GUEST_ROOT }}/xnvme_fs/nvme1n1.img,format=raw,if=none,discard=on,detect-zeroes=unmap,cache=none,aio=threads"]
+serial = "xnvmeusfs1"
+drives = ["id=nvme1n1,file={{ local.env.XNVME_USFS_GUEST_ROOT }}/xnvme_usfs/nvme1n1.img,format=raw,if=none,discard=on,detect-zeroes=unmap,cache=none,aio=threads"]
 children = ["nvme-ns,drive=nvme1n1,nsid=1,logical_block_size=4096,physical_block_size=4096"]
-image = {path = "{{ local.env.XNVME_FS_GUEST_ROOT }}/xnvme_fs/nvme1n1.img", size = "{{ local.env.get('XNVME_FS_GUEST_DRIVE', '8G') }}"}
+image = {path = "{{ local.env.XNVME_USFS_GUEST_ROOT }}/xnvme_usfs/nvme1n1.img", size = "{{ local.env.get('XNVME_USFS_GUEST_DRIVE', '8G') }}"}
 
-[xnvme_fs]
-# The tree that workflows/xnvme-fs-build.yaml built on this host. xnvme_fs_guest_prepare copies the prefix of xNVMe
-# and xnvme fs, and the adapters' binaries and test data, into the guest at the paths they have on this host.
-tree = "{{ local.env.XNVME_FS_TREE }}"
+[xnvme_usfs]
+# The tree that workflows/xnvme-usfs-build.yaml built on this host. xnvme_usfs_guest_prepare copies the prefix of xNVMe
+# and xnvme usfs, and the adapters' binaries and test data, into the guest at the paths they have on this host.
+tree = "{{ local.env.XNVME_USFS_TREE }}"
 
-[xnvme_fs.guest]
+[xnvme_usfs.guest]
 hugepages = 256                  # 2 MiB hugepages reserved in the guest, for HOMI's DMA heap
 homi_id = 1
 homi_heap = 402653184            # bytes of HOMI's DMA heap; docs/getting-started.md says what a queue takes of it

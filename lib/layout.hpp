@@ -14,7 +14,7 @@
 
 struct xnvme_dev;
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 constexpr uint64_t SUPERBLOCK_SIZE = 4096;
 constexpr uint32_t LAYOUT_VERSION = 2;
@@ -60,7 +60,7 @@ struct Superblock {
 	static Superblock Decode(const uint8_t *block, const std::string &where);
 };
 
-//! XNVME_FS_BACKEND, else "upcie".
+//! XNVME_USFS_BACKEND, else "upcie".
 std::string DefaultBackend();
 
 //! How a process reaches the pool's members: the xNVMe backend and, for uPCIe, the HOMI server holding the
@@ -105,7 +105,7 @@ struct Completion {
 //! other wait in Member::Finish.
 constexpr int FINISH_CLASS = 8;
 int WaitClass(uint64_t nbytes);
-//! Polls with 'done' until it returns true. Unless XNVME_FS_POLL_MODE is 'spin', a wait that is not done at the first
+//! Polls with 'done' until it returns true. Unless XNVME_USFS_POLL_MODE is 'spin', a wait that is not done at the first
 //! poll first sleeps for half the average duration of this thread's waits of class 'cls', where that average is at
 //! least 10 us, so the thread does not occupy its core for the whole wait on the drive.
 void PacedWait(int cls, bool (*done)(void *arg), void *arg);
@@ -123,7 +123,7 @@ public:
 	//! "0000:84:00.0/pN" or "/dev/ng0n1/pN", which must have the type PARTITION_TYPE; the member is then that
 	//! partition alone. Or it is the drives of an md RAID 0 set joined by '+', "0000:82:00.0+0000:83:00.0" or
 	//! "/dev/ng0n1+/dev/ng1n1", in any order, each a whole drive or a partition of the type Linux RAID or
-	//! PARTITION_TYPE named as above; the member is then the set's array, which mdadm makes and inspects and xnvme fs
+	//! PARTITION_TYPE named as above; the member is then the set's array, which mdadm makes and inspects and xnvme usfs
 	//! maps to the drives as the kernel's md driver does. The constructor throws for a set of another level, a reshape,
 	//! drives of unequal size and other md features.
 	Member(const std::string &path, const Access &access);
@@ -141,7 +141,7 @@ public:
 	//! DMA memory from the HOMI serving the pool, which every member it serves can transfer to and from.
 	void *AllocDma(uint64_t nbytes);
 	void FreeDma(void *p);
-	//! Makes the dma-buf 'fd', holding memory of the kind XNVME_FS_MEM_HOST or XNVME_FS_MEM_DEVICE, transferable under
+	//! Makes the dma-buf 'fd', holding memory of the kind XNVME_USFS_MEM_HOST or XNVME_USFS_MEM_DEVICE, transferable under
 	//! the range of this process's addresses at 'vaddr', the dma-buf's size, which the caller reserves and never
 	//! touches; BeginReadDirect then takes addresses in it. Registered once, it serves every member the same HOMI, or
 	//! the same process, holds. Throws ENOTSUP where the xNVMe built in cannot register dma-bufs.
@@ -288,4 +288,4 @@ inline uint64_t ExtentOffset(const Superblock &sb, ExtentAddr e) {
 	return sb.data_offset + ExtentIndex(e) * sb.extent_size;
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
-//! The server's record of a file. Not named File: the library's client class is xnvme_fs::File, and xnvme-fs links
-//! both, through 'xnvme fs cp'.
+//! The server's record of a file. Not named File: the library's client class is xnvme_usfs::File, and xnvme-usfs links
+//! both, through 'xnvme usfs cp'.
 struct ServedFile {
 	std::string name;
 	//! 'size' is the size the owner last reported. 'durable' is the size of the last commit, which WriteTable writes.
@@ -138,4 +138,4 @@ private:
 	std::unique_ptr<ViewState, ViewDeleter> view;
 };
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs

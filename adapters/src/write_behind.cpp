@@ -14,12 +14,12 @@
 #include <unordered_map>
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
 namespace {
 struct Behind {
 	std::shared_ptr<::xnvme::fs::File> file;
-	::xnvme_fs::req request = ::xnvme_fs::req_new();
+	::xnvme_usfs::req request = ::xnvme_usfs::req_new();
 	//! The errno of a write that could not be started, which is then done
 	int unstarted = 0;
 	idx_t offset = 0;
@@ -156,7 +156,7 @@ void Reap(bool wait) {
 	}
 	int failed = ReapList(pending.list, wait);
 	if (failed) {
-		throw IOException("xnvme fs: a write to a temporary file failed: %s", strerror(failed));
+		throw IOException("xnvme usfs: a write to a temporary file failed: %s", strerror(failed));
 	}
 }
 
@@ -197,5 +197,5 @@ bool InFlightPast(const ::xnvme::fs::File &file, idx_t size) {
 	return false;
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb

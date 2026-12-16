@@ -3,21 +3,21 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 """
-Check xnvme-fs as it is built: that --help prints the usage and exits with 0,
+Check xnvme-usfs as it is built: that --help prints the usage and exits with 0,
 that a command line it does not understand exits with 64, under its own name
-and as the helpers mkfs.xnvme-fs and mount.xnvme-fs, and, given the front-end
-of the xNVMe it was built against, that 'xnvme fs' runs it, that the overview
-of 'xnvme' lists it, which takes fs.extension in its extension directory, and that
+and as the helpers mkfs.xnvme-usfs and mount.xnvme-usfs, and, given the front-end
+of the xNVMe it was built against, that 'xnvme usfs' runs it, that the overview
+of 'xnvme' lists it, which takes usfs.extension in its extension directory, and that
 'xnvme --list-cmds' does
 
-  cli_check.py XNVME_FS MKFS_HELPER MOUNT_HELPER [XNVME]
+  cli_check.py XNVME_USFS MKFS_HELPER MOUNT_HELPER [XNVME]
 """
 
 import os
 import subprocess
 import sys
 
-USAGE = "usage: xnvme fs mkfs"
+USAGE = "usage: xnvme usfs mkfs"
 EX_USAGE = 64
 
 
@@ -35,27 +35,27 @@ def main(fs, mkfs, mount, xnvme=None):
                 f" and the usage on {stream}"
             )
 
-    expect("xnvme-fs --help", run(None, fs, "--help"), 0, "stdout")
-    expect("xnvme-fs", run(None, fs), EX_USAGE, "stderr")
-    expect("xnvme-fs nosuch", run(None, fs, "nosuch"), EX_USAGE, "stderr")
-    # 'info' is a command of xnvme-fs, and to the helpers a member too many or a directory too few
-    expect("xnvme-fs info", run(None, fs, "info"), EX_USAGE, "stderr")
-    expect("mkfs.xnvme-fs", run(None, mkfs), EX_USAGE, "stderr")
-    expect("mkfs.xnvme-fs --pool", run(None, mkfs, "--pool", "x"), EX_USAGE, "stderr")
-    expect("mount.xnvme-fs info", run(None, mount, "info"), EX_USAGE, "stderr")
+    expect("xnvme-usfs --help", run(None, fs, "--help"), 0, "stdout")
+    expect("xnvme-usfs", run(None, fs), EX_USAGE, "stderr")
+    expect("xnvme-usfs nosuch", run(None, fs, "nosuch"), EX_USAGE, "stderr")
+    # 'info' is a command of xnvme-usfs, and to the helpers a member too many or a directory too few
+    expect("xnvme-usfs info", run(None, fs, "info"), EX_USAGE, "stderr")
+    expect("mkfs.xnvme-usfs", run(None, mkfs), EX_USAGE, "stderr")
+    expect("mkfs.xnvme-usfs --pool", run(None, mkfs, "--pool", "x"), EX_USAGE, "stderr")
+    expect("mount.xnvme-usfs info", run(None, mount, "info"), EX_USAGE, "stderr")
 
     if xnvme:
         built = os.path.dirname(os.path.abspath(fs))
         env = dict(os.environ, XNVME_EXEC_PATH=built, XNVME_EXTENSION_DIR=built)
-        expect("xnvme fs --help", run(env, xnvme, "fs", "--help"), 0, "stdout")
+        expect("xnvme usfs --help", run(env, xnvme, "usfs", "--help"), 0, "stdout")
 
         overview = run(env, xnvme).stdout
-        if not any(line.split()[:2] == ["xnvme", "fs"] for line in overview.splitlines()):
-            failures.append(f"the overview of 'xnvme' does not list 'xnvme fs':\n{overview}")
-        if "fs" not in run(env, xnvme, "--list-cmds").stdout.split():
-            failures.append("'xnvme --list-cmds' does not list fs")
+        if not any(line.split()[:2] == ["xnvme", "usfs"] for line in overview.splitlines()):
+            failures.append(f"the overview of 'xnvme' does not list 'xnvme usfs':\n{overview}")
+        if "usfs" not in run(env, xnvme, "--list-cmds").stdout.split():
+            failures.append("'xnvme --list-cmds' does not list usfs")
     else:
-        print("no xnvme front-end found; 'xnvme fs' is not checked")
+        print("no xnvme front-end found; 'xnvme usfs' is not checked")
 
     for failure in failures:
         print(failure)

@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The server and its protocol
 
-`xnvme fs serve` serves one pool. It opens the members, reads the table into
+`xnvme usfs serve` serves one pool. It opens the members, reads the table into
 memory, and answers requests from clients on a Unix socket. The server changes
 the pool's metadata and writes the table only while it handles a request. The
 server does not read or write file data for a client; each client submits its
@@ -14,20 +14,20 @@ own I/O to the members.
 
 ## The process
 
-`xnvme fs serve` runs one thread. A loop polls the listening socket, the
+`xnvme usfs serve` runs one thread. A loop polls the listening socket, the
 descriptor of the [view](view.md) when a view is mounted, and the connection
 of every client. The loop handles each request to completion before it handles
 the next, including the table writes and the reads for the view that a request
 causes. A request therefore waits for the request before it.
 
 Before the server opens the pool, it takes an exclusive `flock()` lock for
-every drive of every member. The lock file is `/run/lock/xnvme-fs-NAME.lock`,
+every drive of every member. The lock file is `/run/lock/xnvme-usfs-NAME.lock`,
 where `NAME` is the drive's name with each `/` replaced by `-`. The start
-fails with `EBUSY` when another `xnvme fs serve` or `xnvme fs mkfs` has the
+fails with `EBUSY` when another `xnvme usfs serve` or `xnvme usfs mkfs` has the
 lock of a drive, and with `EINVAL` when a drive is named twice.
-`xnvme fs mkfs` takes the same locks; `xnvme fs info` takes none.
+`xnvme usfs mkfs` takes the same locks; `xnvme usfs info` takes none.
 
-The socket is `/run/xnvme-fs/POOL.sock` unless `--socket` names another path.
+The socket is `/run/xnvme-usfs/POOL.sock` unless `--socket` names another path.
 The server creates the socket's directory when the directory does not exist,
 but not the parents of the directory. When a server accepts a connection on
 the path, the start fails with `EADDRINUSE`. A socket file on which no server
@@ -45,7 +45,7 @@ it handles, for every request that fails, and for every connection that ends.
 
 ## Connections
 
-`xnvme_fs_connect()` creates a session of `libxnvme-fs`, and a session has one
+`xnvme_usfs_connect()` creates a session of `libxnvme-usfs`, and a session has one
 connection. The library sends one request at a time on the connection, from
 whichever thread makes the call, and waits for the answer. A connection fails
 on a short read or write, on an incomplete frame, or when the server closes
@@ -63,7 +63,7 @@ The body of a request is an 8-bit operation code and the arguments of the
 operation. The body of an answer starts with a 32-bit status. A status of 0 is
 followed by the results of the operation. Any other status is an errno value
 and is followed by a string with the server's message. The library returns the
-negated errno value from the call, and `xnvme_fs_errmsg()` returns the
+negated errno value from the call, and `xnvme_usfs_errmsg()` returns the
 message.
 
 The server closes a connection that sends a frame longer than 64 MiB or that

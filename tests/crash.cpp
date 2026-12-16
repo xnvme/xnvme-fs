@@ -3,16 +3,16 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// A store of numbered records on a pool 'xnvme fs serve' serves, written the way a database writes: each record is
+// A store of numbered records on a pool 'xnvme usfs serve' serves, written the way a database writes: each record is
 // appended to a log and synced, then acknowledged on stdout as "ack K"; every fiftieth record is a checkpoint, which
 // writes the log's records to the data file and syncs it, writes the count to a new file renamed over the old one, and
 // truncates the log. A test kills this process, and the server, at any point, and then asks what the pool holds:
 // every record from 1 to the last, each with its own bytes, and no log or count cut short.
 //
-//   xnvme-test-fs-crash POOL write COUNT    brings the store up to date, then appends COUNT records
-//   xnvme-test-fs-crash POOL check          brings the store up to date and prints the number of the last record
+//   xnvme-test-usfs-crash POOL write COUNT    brings the store up to date, then appends COUNT records
+//   xnvme-test-usfs-crash POOL check          brings the store up to date and prints the number of the last record
 //
-// Run beside the server, with XNVME_FS_SOCKET_DIR and XNVME_FS_HOMI_ID set.
+// Run beside the server, with XNVME_USFS_SOCKET_DIR and XNVME_USFS_HOMI_ID set.
 
 #include "error.hpp"
 #include "session.hpp"
@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-using namespace xnvme_fs;
+using namespace xnvme_usfs;
 
 //! Not a multiple of a block, so a record's end and the next one's start share a block
 static constexpr uint64_t RECORD = 1000;
@@ -168,12 +168,12 @@ struct Store {
 };
 
 int main(int argc, char **argv) {
-	const char *dir = getenv("XNVME_FS_SOCKET_DIR");
-	const char *homi = getenv("XNVME_FS_HOMI_ID");
+	const char *dir = getenv("XNVME_USFS_SOCKET_DIR");
+	const char *homi = getenv("XNVME_USFS_HOMI_ID");
 	bool write = argc == 4 && std::string(argv[2]) == "write";
 	bool check = argc == 3 && std::string(argv[2]) == "check";
 	if (!(write || check) || !dir) {
-		fprintf(stderr, "usage: XNVME_FS_SOCKET_DIR=DIR [XNVME_FS_HOMI_ID=N] xnvme-test-fs-crash POOL write COUNT | "
+		fprintf(stderr, "usage: XNVME_USFS_SOCKET_DIR=DIR [XNVME_USFS_HOMI_ID=N] xnvme-test-usfs-crash POOL write COUNT | "
 		                "check\n");
 		return 64;
 	}
@@ -198,7 +198,7 @@ int main(int argc, char **argv) {
 			}
 		}
 	} catch (Error &err) {
-		fprintf(stderr, "xnvme-test-fs-crash: %s\n", err.what());
+		fprintf(stderr, "xnvme-test-usfs-crash: %s\n", err.what());
 		return 1;
 	}
 	return 0;

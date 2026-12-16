@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-#include "xnvme_fs_filesystem.hpp"
+#include "xnvme_usfs_filesystem.hpp"
 
 #include "write_behind.hpp"
 
@@ -12,18 +12,18 @@
 #include <cerrno>
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
-XnvmeFsPath XnvmeFsPath::Parse(const string &path) {
+XnvmeUsfsPath XnvmeUsfsPath::Parse(const string &path) {
 	if (!StringUtil::StartsWith(path, PREFIX)) {
-		throw InvalidInputException("xnvme fs: '%s' is not an xnvme-fs:// path", path);
+		throw InvalidInputException("xnvme usfs: '%s' is not an xnvme-usfs:// path", path);
 	}
 	auto rest = path.substr(strlen(PREFIX));
 	auto slash = rest.find('/');
-	XnvmeFsPath p;
+	XnvmeUsfsPath p;
 	p.pool = slash == string::npos ? rest : rest.substr(0, slash);
 	if (p.pool.empty()) {
-		throw InvalidInputException("xnvme fs: '%s' names no pool", path);
+		throw InvalidInputException("xnvme usfs: '%s' names no pool", path);
 	}
 	if (slash != string::npos) {
 		// Joined paths may carry doubled or trailing slashes; the pool's names have neither.
@@ -40,19 +40,19 @@ XnvmeFsPath XnvmeFsPath::Parse(const string &path) {
 	return p;
 }
 
-XnvmeFsFileHandle::XnvmeFsFileHandle(FileSystem &fs, const string &path, FileOpenFlags flags,
-                                     std::shared_ptr<::xnvme::fs::File> file_p)
+XnvmeUsfsFileHandle::XnvmeUsfsFileHandle(FileSystem &fs, const string &path, FileOpenFlags flags,
+                                         std::shared_ptr<::xnvme::fs::File> file_p)
     : FileHandle(fs, path, flags), file(std::move(file_p)), behind(WritesBehind(path)) {
 }
 
-XnvmeFsFileHandle::~XnvmeFsFileHandle() {
+XnvmeUsfsFileHandle::~XnvmeUsfsFileHandle() {
 	try {
-		XnvmeFsFileHandle::Close();
+		XnvmeUsfsFileHandle::Close();
 	} catch (...) { // NOLINT: a destructor cannot report; DuckDB closes explicitly where it can
 	}
 }
 
-void XnvmeFsFileHandle::Close() {
+void XnvmeUsfsFileHandle::Close() {
 	auto closing = std::move(file);
 	// A write behind holds the file as well, and closes it when the last one is reaped
 	if (closing && closing.use_count() == 1) {
@@ -64,26 +64,26 @@ void XnvmeFsFileHandle::Close() {
 	}
 }
 
-static XnvmeFsFileHandle &Handle(FileHandle &handle) {
-	auto &h = handle.Cast<XnvmeFsFileHandle>();
+static XnvmeUsfsFileHandle &Handle(FileHandle &handle) {
+	auto &h = handle.Cast<XnvmeUsfsFileHandle>();
 	if (!h.file) {
-		throw IOException("xnvme fs: '%s' is closed", h.path);
+		throw IOException("xnvme usfs: '%s' is closed", h.path);
 	}
 	return h;
 }
 
-bool XnvmeFsFileSystem::CanHandleFile(const string &fpath) {
+bool XnvmeUsfsFileSystem::CanHandleFile(const string &fpath) {
 	return StringUtil::StartsWith(fpath, PREFIX);
 }
 
-unique_ptr<FileHandle> XnvmeFsFileSystem::OpenFile(const string &path, FileOpenFlags flags,
-                                                   optional_ptr<FileOpener> opener) {
+unique_ptr<FileHandle> XnvmeUsfsFileSystem::OpenFile(const string &path, FileOpenFlags flags,
+                                                     optional_ptr<FileOpener> opener) {
 	if (flags.Compression() != FileCompressionType::UNCOMPRESSED &&
 	    flags.Compression() != FileCompressionType::AUTO_DETECT) {
-		throw NotImplementedException("xnvme fs: compressed files are not supported: '%s'", path);
+		throw NotImplementedException("xnvme usfs: compressed files are not supported: '%s'", path);
 	}
 	Reap(false);
-	auto p = XnvmeFsPath::Parse(path);
+	auto p = XnvmeUsfsPath::Parse(path);
 	auto session = GetSession(p.pool, opener);
 	if (flags.ReturnNullIfExists() || flags.ReturnNullIfNotExists()) {
 		try {
@@ -100,13 +100,13 @@ unique_ptr<FileHandle> XnvmeFsFileSystem::OpenFile(const string &path, FileOpenF
 	}
 	uint32_t open_flags = 0;
 	if (flags.CreateFileIfNotExists() || flags.OverwriteExistingFile()) {
-		open_flags |= XNVME_FS_O_CREATE;
+		open_flags |= XNVME_USFS_O_CREATE;
 	}
 	if (flags.OverwriteExistingFile()) {
-		open_flags |= XNVME_FS_O_TRUNC;
+		open_flags |= XNVME_USFS_O_TRUNC;
 	}
 	if (flags.ExclusiveCreate()) {
-		open_flags |= XNVME_FS_O_CREATE | XNVME_FS_O_EXCL;
+		open_flags |= XNVME_USFS_O_CREATE | XNVME_USFS_O_EXCL;
 	}
 	std::shared_ptr<::xnvme::fs::File> file;
 	try {
@@ -114,10 +114,10 @@ unique_ptr<FileHandle> XnvmeFsFileSystem::OpenFile(const string &path, FileOpenF
 	} catch (std::system_error &err) {
 		Raise(err);
 	}
-	return make_uniq<XnvmeFsFileHandle>(*this, path, flags, std::move(file));
+	return make_uniq<XnvmeUsfsFileHandle>(*this, path, flags, std::move(file));
 }
 
-void XnvmeFsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+void XnvmeUsfsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	Reap(false);
 	auto &h = Handle(handle);
 	idx_t got;
@@ -133,12 +133,12 @@ void XnvmeFsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes,
 		Raise(err);
 	}
 	if (got < idx_t(nr_bytes)) {
-		throw IOException("xnvme fs: read of %llu bytes at %llu is past the end of '%s' (%llu bytes)", nr_bytes,
+		throw IOException("xnvme usfs: read of %llu bytes at %llu is past the end of '%s' (%llu bytes)", nr_bytes,
 		                  location, h.path, h.file->Size());
 	}
 }
 
-void XnvmeFsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+void XnvmeUsfsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	Reap(false);
 	auto &h = Handle(handle);
 	try {
@@ -152,7 +152,7 @@ void XnvmeFsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes
 	}
 }
 
-int64_t XnvmeFsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+int64_t XnvmeUsfsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &h = Handle(handle);
 	auto size = h.file->Size();
 	auto n = h.position >= size ? 0 : MinValue<idx_t>(idx_t(nr_bytes), size - h.position);
@@ -167,7 +167,7 @@ int64_t XnvmeFsFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_byt
 	return int64_t(n);
 }
 
-int64_t XnvmeFsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+int64_t XnvmeUsfsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &h = Handle(handle);
 	if (h.flags.OpenForAppending()) {
 		h.position = h.file->Size();
@@ -181,21 +181,21 @@ int64_t XnvmeFsFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_by
 	return nr_bytes;
 }
 
-int64_t XnvmeFsFileSystem::GetFileSize(FileHandle &handle) {
+int64_t XnvmeUsfsFileSystem::GetFileSize(FileHandle &handle) {
 	return int64_t(Handle(handle).file->Size());
 }
 
-timestamp_t XnvmeFsFileSystem::GetLastModifiedTime(FileHandle &handle) {
+timestamp_t XnvmeUsfsFileSystem::GetLastModifiedTime(FileHandle &handle) {
 	// The pool keeps no times; a constant tells a cache that nothing changed behind its back, which holds while
 	// one client owns the file.
 	return Timestamp::FromEpochSeconds(0);
 }
 
-FileType XnvmeFsFileSystem::GetFileType(FileHandle &handle) {
+FileType XnvmeUsfsFileSystem::GetFileType(FileHandle &handle) {
 	return FileType::FILE_TYPE_REGULAR;
 }
 
-FileMetadata XnvmeFsFileSystem::Stats(FileHandle &handle) {
+FileMetadata XnvmeUsfsFileSystem::Stats(FileHandle &handle) {
 	FileMetadata meta;
 	meta.file_size = GetFileSize(handle);
 	meta.last_modification_time = GetLastModifiedTime(handle);
@@ -203,7 +203,7 @@ FileMetadata XnvmeFsFileSystem::Stats(FileHandle &handle) {
 	return meta;
 }
 
-void XnvmeFsFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
+void XnvmeUsfsFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 	auto &h = Handle(handle);
 	if (h.behind) {
 		Reap(true);
@@ -220,7 +220,7 @@ void XnvmeFsFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 	}
 }
 
-void XnvmeFsFileSystem::FileSync(FileHandle &handle) {
+void XnvmeUsfsFileSystem::FileSync(FileHandle &handle) {
 	Reap(true);
 	try {
 		Handle(handle).file->Sync();
@@ -229,20 +229,20 @@ void XnvmeFsFileSystem::FileSync(FileHandle &handle) {
 	}
 }
 
-void XnvmeFsFileSystem::Seek(FileHandle &handle, idx_t location) {
+void XnvmeUsfsFileSystem::Seek(FileHandle &handle, idx_t location) {
 	Handle(handle).position = location;
 }
 
-void XnvmeFsFileSystem::Reset(FileHandle &handle) {
+void XnvmeUsfsFileSystem::Reset(FileHandle &handle) {
 	Handle(handle).position = 0;
 }
 
-idx_t XnvmeFsFileSystem::SeekPosition(FileHandle &handle) {
+idx_t XnvmeUsfsFileSystem::SeekPosition(FileHandle &handle) {
 	return Handle(handle).position;
 }
 
-struct xnvme_fs_stat XnvmeFsFileSystem::StatPath(const string &path, optional_ptr<FileOpener> opener) {
-	auto p = XnvmeFsPath::Parse(path);
+struct xnvme_usfs_stat XnvmeUsfsFileSystem::StatPath(const string &path, optional_ptr<FileOpener> opener) {
+	auto p = XnvmeUsfsPath::Parse(path);
 	try {
 		return GetSession(p.pool, opener)->Stat(p.name);
 	} catch (std::system_error &err) {
@@ -250,16 +250,16 @@ struct xnvme_fs_stat XnvmeFsFileSystem::StatPath(const string &path, optional_pt
 	}
 }
 
-bool XnvmeFsFileSystem::FileExists(const string &filename, optional_ptr<FileOpener> opener) {
-	return StatPath(filename, opener).kind == XNVME_FS_KIND_FILE;
+bool XnvmeUsfsFileSystem::FileExists(const string &filename, optional_ptr<FileOpener> opener) {
+	return StatPath(filename, opener).kind == XNVME_USFS_KIND_FILE;
 }
 
-bool XnvmeFsFileSystem::DirectoryExists(const string &directory, optional_ptr<FileOpener> opener) {
-	return StatPath(directory, opener).kind == XNVME_FS_KIND_DIRECTORY;
+bool XnvmeUsfsFileSystem::DirectoryExists(const string &directory, optional_ptr<FileOpener> opener) {
+	return StatPath(directory, opener).kind == XNVME_USFS_KIND_DIRECTORY;
 }
 
-void XnvmeFsFileSystem::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
-	auto p = XnvmeFsPath::Parse(directory);
+void XnvmeUsfsFileSystem::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+	auto p = XnvmeUsfsPath::Parse(directory);
 	if (p.name.empty()) {
 		return;
 	}
@@ -270,8 +270,8 @@ void XnvmeFsFileSystem::CreateDirectory(const string &directory, optional_ptr<Fi
 	}
 }
 
-void XnvmeFsFileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
-	auto p = XnvmeFsPath::Parse(directory);
+void XnvmeUsfsFileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+	auto p = XnvmeUsfsPath::Parse(directory);
 	try {
 		GetSession(p.pool, opener)->Rmdir(p.name);
 	} catch (std::system_error &err) {
@@ -279,9 +279,9 @@ void XnvmeFsFileSystem::RemoveDirectory(const string &directory, optional_ptr<Fi
 	}
 }
 
-bool XnvmeFsFileSystem::ListFiles(const string &directory, const std::function<void(const string &, bool)> &callback,
-                                  FileOpener *opener) {
-	auto p = XnvmeFsPath::Parse(directory);
+bool XnvmeUsfsFileSystem::ListFiles(const string &directory, const std::function<void(const string &, bool)> &callback,
+                                    FileOpener *opener) {
+	auto p = XnvmeUsfsPath::Parse(directory);
 	std::vector<::xnvme::fs::Entry> entries;
 	try {
 		entries = GetSession(p.pool, opener)->List(p.name);
@@ -297,11 +297,11 @@ bool XnvmeFsFileSystem::ListFiles(const string &directory, const std::function<v
 	return true;
 }
 
-void XnvmeFsFileSystem::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
-	auto from = XnvmeFsPath::Parse(source);
-	auto to = XnvmeFsPath::Parse(target);
+void XnvmeUsfsFileSystem::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+	auto from = XnvmeUsfsPath::Parse(source);
+	auto to = XnvmeUsfsPath::Parse(target);
 	if (from.pool != to.pool) {
-		throw IOException("xnvme fs: cannot move '%s' to another pool, '%s'", source, target);
+		throw IOException("xnvme usfs: cannot move '%s' to another pool, '%s'", source, target);
 	}
 	auto session = GetSession(from.pool, opener);
 	try {
@@ -311,8 +311,8 @@ void XnvmeFsFileSystem::MoveFile(const string &source, const string &target, opt
 	}
 }
 
-void XnvmeFsFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
-	auto p = XnvmeFsPath::Parse(filename);
+void XnvmeUsfsFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+	auto p = XnvmeUsfsPath::Parse(filename);
 	auto session = GetSession(p.pool, opener);
 	try {
 		session->Remove(p.name);
@@ -321,8 +321,8 @@ void XnvmeFsFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpen
 	}
 }
 
-bool XnvmeFsFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
-	auto p = XnvmeFsPath::Parse(filename);
+bool XnvmeUsfsFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+	auto p = XnvmeUsfsPath::Parse(filename);
 	auto session = GetSession(p.pool, opener);
 	try {
 		session->Remove(p.name);
@@ -335,9 +335,9 @@ bool XnvmeFsFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileO
 	return true;
 }
 
-vector<OpenFileInfo> XnvmeFsFileSystem::Glob(const string &path, FileOpener *opener) {
+vector<OpenFileInfo> XnvmeUsfsFileSystem::Glob(const string &path, FileOpener *opener) {
 	if (HasGlob(path)) {
-		throw NotImplementedException("xnvme fs: globs are not supported: '%s'", path);
+		throw NotImplementedException("xnvme usfs: globs are not supported: '%s'", path);
 	}
 	vector<OpenFileInfo> result;
 	if (FileExists(path, opener)) {
@@ -346,5 +346,5 @@ vector<OpenFileInfo> XnvmeFsFileSystem::Glob(const string &path, FileOpener *ope
 	return result;
 }
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb

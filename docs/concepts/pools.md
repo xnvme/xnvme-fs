@@ -6,10 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Pools and members
 
-A pool consists of 1 to 16 members that `xnvme fs mkfs` or `mkfs.xnvme-fs`
+A pool consists of 1 to 16 members that `xnvme usfs mkfs` or `mkfs.xnvme-usfs`
 formats together. Every member starts with a superblock that holds the pool's
 name and the names of all members, in order. A command that opens a pool names
-all members in that order. `mount.xnvme-fs` names one member and reads the
+all members in that order. `mount.xnvme-usfs` names one member and reads the
 names of the other members from that member's superblock.
 
 A pool's name is 1 to 63 characters, each a letter, a digit, `_`, `-` or `.`.
@@ -30,8 +30,8 @@ describes the backends.
 
 A name that ends in `/pN`, where N is 1 or greater, names partition N of the
 namespace named before `/pN`. The partition must have the GPT partition type
-of xnvme fs, `a04faa88-135a-4457-b8f6-db8bbaf344b8`. To open the partition,
-xnvme fs reads the GPT header from block 1 of the namespace, verifies the
+of xnvme usfs, `a04faa88-135a-4457-b8f6-db8bbaf344b8`. To open the partition,
+xnvme usfs reads the GPT header from block 1 of the namespace, verifies the
 CRC-32 of the header and the CRC-32 of the partition entries, and verifies the
 type of entry N. Offset 0 of the member is then the first block of the
 partition, and the member ends at the last block of the partition. The open
@@ -95,7 +95,7 @@ function.
 `mkfs` verifies the names and verifies that the extent size is a power of two
 of at least 64 KiB. The default extent size is 64 MiB. `mkfs` opens every
 member and fails with `EEXIST` when a member starts with the superblock's
-magic, unless `--overwrite`, or `-f` for `mkfs.xnvme-fs`, is given. `mkfs`
+magic, unless `--overwrite`, or `-f` for `mkfs.xnvme-usfs`, is given. `mkfs`
 then does the following, in this order:
 
 1. It generates a random UUID for the pool.
@@ -106,7 +106,7 @@ then does the following, in this order:
 
 ## Opening a pool
 
-`xnvme fs serve` and `xnvme fs info` read the superblock of every member and
+`xnvme usfs serve` and `xnvme usfs info` read the superblock of every member and
 verify the following:
 
 * the magic, the layout version and the checksum
@@ -120,6 +120,6 @@ verify the following:
 Each failed check fails the open with `EINVAL` and a message that names the
 member.
 
-`xnvme fs serve` then reads the table and keeps the pool's metadata in memory
+`xnvme usfs serve` then reads the table and keeps the pool's metadata in memory
 until the process exits. [The server and its protocol](server.md) describes
 that process.

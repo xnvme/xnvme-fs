@@ -4,9 +4,9 @@
 
 name: verify-emulated
 
-# Called by 'verify'. The job builds xNVMe, xnvme fs and the adapters in a container of BUILD_IMAGE, and runs the
+# Called by 'verify'. The job builds xNVMe, xnvme usfs and the adapters in a container of BUILD_IMAGE, and runs the
 # adapters' test suites in the guest of systems-devenv, which a container of DEVENV_IMAGE boots with the rig of
-# cijoe/configs/qemu-guest.toml. Both containers mount the workspace and /mnt/xnvme-fs at the paths these have on
+# cijoe/configs/qemu-guest.toml. Both containers mount the workspace and /mnt/xnvme-usfs at the paths these have on
 # the runner, so the second container finds the build tree where the first wrote it. The build and the suites are
 # one job, since the build tree is several GB.
 on:
@@ -21,8 +21,8 @@ defaults:
   run:
     shell: bash
 
-# XNVME_REPOSITORY and XNVME_REF name the xNVMe that xnvme fs builds against and installs its extension into; no
-# other file names them. xnvme fs is not part of an xNVMe release yet and follows the branch wip of safl/xnvme, so a
+# XNVME_REPOSITORY and XNVME_REF name the xNVMe that xnvme usfs builds against and installs its extension into; no
+# other file names them. xnvme usfs is not part of an xNVMe release yet and follows the branch wip of safl/xnvme, so a
 # run builds the head of wip at the time of the run; the checkout step logs that commit.
 # BUILD_IMAGE is xNVMe's image with its dependencies for Ubuntu 26.04. DEVENV_IMAGE is the host container of the
 # systems-devenv release that the wip branch of safl/xnvme pins.
@@ -38,16 +38,16 @@ jobs:
   verify:
     runs-on: ubuntu-26.04
     env:
-      XNVME_FS_XNVME: ${{ github.workspace }}/xnvme
-      XNVME_FS_TREE: /mnt/xnvme-fs/tree
-      XNVME_FS_GUEST_ROOT: /mnt/xnvme-fs/guest
-      XNVME_FS_CCACHE: ${{ github.workspace }}/.ccache
+      XNVME_USFS_XNVME: ${{ github.workspace }}/xnvme
+      XNVME_USFS_TREE: /mnt/xnvme-usfs/tree
+      XNVME_USFS_GUEST_ROOT: /mnt/xnvme-usfs/guest
+      XNVME_USFS_CCACHE: ${{ github.workspace }}/.ccache
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "true"
       RUN: >-
-        docker run --rm -v /mnt/xnvme-fs:/mnt/xnvme-fs -v ${{ github.workspace }}:${{ github.workspace }}
-        -e XNVME_FS_XNVME -e XNVME_FS_TREE -e XNVME_FS_GUEST_ROOT -e XNVME_FS_CCACHE -e CCACHE_DIR -e CCACHE_MAXSIZE
+        docker run --rm -v /mnt/xnvme-usfs:/mnt/xnvme-usfs -v ${{ github.workspace }}:${{ github.workspace }}
+        -e XNVME_USFS_XNVME -e XNVME_USFS_TREE -e XNVME_USFS_GUEST_ROOT -e XNVME_USFS_CCACHE -e CCACHE_DIR -e CCACHE_MAXSIZE
         -e CCACHE_COMPRESS
     steps:
       - uses: actions/checkout@v4
@@ -68,19 +68,19 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-
       # The DuckDB and RocksDB builds, the two container images, the guest image and the guest's two sparse 8 GiB
       # drives need room. The step removes the toolchains and images preinstalled on the runner that the job does not
-      # use, and creates /mnt/xnvme-fs, since /mnt has room.
+      # use, and creates /mnt/xnvme-usfs, since /mnt has room.
       - name: Free room on the runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
             /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules \
             /opt/microsoft /opt/google /opt/az
           sudo docker system prune -a -f > /dev/null || true
-          sudo mkdir -p /mnt/xnvme-fs
+          sudo mkdir -p /mnt/xnvme-usfs
           df -h / /mnt
       # BUILD_IMAGE has xNVMe's dependencies; ci-deps.sh adds cmake, ccache and gflags, which the adapters need. The
       # runner's user owns the checkouts and the container runs as root. git exits with "detected dubious ownership"
       # for a repository that another user owns, unless safe.directory names it.
-      - name: Build xNVMe, xnvme fs and the adapters
+      - name: Build xNVMe, xnvme usfs and the adapters
         run: |
           $RUN -w "$GITHUB_WORKSPACE" "$BUILD_IMAGE" bash -euc '
             git config --global --add safe.directory "*"
@@ -89,46 +89,46 @@ jobs:
             export PATH="$HOME/.local/bin:$PATH"
             cd cijoe
             ccache -z
-            cijoe workflows/xnvme-fs-build.yaml -c configs/local.toml -o /mnt/xnvme-fs/cijoe-output-build --skip-report
+            cijoe workflows/xnvme-usfs-build.yaml -c configs/local.toml -o /mnt/xnvme-usfs/cijoe-output-build --skip-report
             ccache -s'
-      # These tests need no controller: the exports of libxnvme-fs, the systemd unit, and the extension run through
+      # These tests need no controller: the exports of libxnvme-usfs, the systemd unit, and the extension run through
       # 'xnvme'. -Dsystemd_unitdir names the unit directory, so meson builds and checks the unit without the
       # pkg-config file of systemd.
-      - name: Build xnvme fs with its test programs and run meson test
+      - name: Build xnvme usfs with its test programs and run meson test
         run: |
           $RUN -w "$GITHUB_WORKSPACE" "$BUILD_IMAGE" bash -euc '
             git config --global --add safe.directory "*"
-            export PKG_CONFIG_PATH=$(dirname $(find $XNVME_FS_TREE/prefix -name xnvme.pc))
-            meson setup /mnt/xnvme-fs/build-fs . --prefix $XNVME_FS_TREE/prefix \
+            export PKG_CONFIG_PATH=$(dirname $(find $XNVME_USFS_TREE/prefix -name xnvme.pc))
+            meson setup /mnt/xnvme-usfs/build-fs . --prefix $XNVME_USFS_TREE/prefix \
               -Dsystemd_unitdir=/usr/lib/systemd/system -Ddmabuf=enabled
-            meson test -C /mnt/xnvme-fs/build-fs --print-errorlogs'
+            meson test -C /mnt/xnvme-usfs/build-fs --print-errorlogs'
       # The suites of the file system itself, cijoe/tests/test_fs.py, need four controllers and root in the guest;
       # this job does not run them
       - name: Run the test suites in systems-devenv's guest
         if: inputs.suites
         run: >-
           $RUN --privileged -w "$GITHUB_WORKSPACE/cijoe" "$DEVENV_IMAGE"
-          cijoe workflows/xnvme-fs-guest.yaml -c configs/qemu-guest.toml -o /mnt/xnvme-fs/cijoe-output --skip-report
+          cijoe workflows/xnvme-usfs-guest.yaml -c configs/qemu-guest.toml -o /mnt/xnvme-usfs/cijoe-output --skip-report
       # The containers run as root, and QEMU creates the guest's serial log readable by root only. The upload step
       # runs as the runner's user.
       - if: always() && inputs.suites
         name: Give the runner's user what the containers wrote
-        run: sudo chown -R "$(id -u):$(id -g)" /mnt/xnvme-fs
+        run: sudo chown -R "$(id -u):$(id -g)" /mnt/xnvme-usfs
       # The suites can fill the runner's disk through the sparse images of the guest's drives
       - if: always() && inputs.suites
         name: Show the runner's free space and the guest drives' allocation
         run: |
           df -h / /mnt
-          du -h /mnt/xnvme-fs/guest/xnvme_fs/*.img || true
+          du -h /mnt/xnvme-usfs/guest/xnvme_usfs/*.img || true
       # publish-release attaches the reports of a release pull request's run to the release
       - if: always() && inputs.suites
         uses: actions/upload-artifact@v4
         with:
           name: verify-emulated-reports
           path: |
-            /mnt/xnvme-fs/cijoe-output-build
-            /mnt/xnvme-fs/cijoe-output
-            /mnt/xnvme-fs/guest/xnvme_fs/serial.output
+            /mnt/xnvme-usfs/cijoe-output-build
+            /mnt/xnvme-usfs/cijoe-output
+            /mnt/xnvme-usfs/guest/xnvme_usfs/serial.output
           if-no-files-found: ignore
       - if: always()
         uses: actions/cache/save@v4

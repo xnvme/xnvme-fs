@@ -9,22 +9,23 @@
 #include "duckdb/common/file_system.hpp"
 
 namespace duckdb {
-namespace xnvme_fs {
+namespace xnvme_usfs {
 
-constexpr const char *PREFIX = "xnvme-fs://";
+constexpr const char *PREFIX = "xnvme-usfs://";
 
-//! A pool's name and a file's name in it, from "xnvme-fs://<pool>/<name>"; the name is empty for the pool's root.
-struct XnvmeFsPath {
+//! A pool's name and a file's name in it, from "xnvme-usfs://<pool>/<name>"; the name is empty for the pool's root.
+struct XnvmeUsfsPath {
 	string pool;
 	string name;
 
-	static XnvmeFsPath Parse(const string &path);
+	static XnvmeUsfsPath Parse(const string &path);
 };
 
-class XnvmeFsFileHandle : public FileHandle {
+class XnvmeUsfsFileHandle : public FileHandle {
 public:
-	XnvmeFsFileHandle(FileSystem &fs, const string &path, FileOpenFlags flags, std::shared_ptr<::xnvme::fs::File> file);
-	~XnvmeFsFileHandle() override;
+	XnvmeUsfsFileHandle(FileSystem &fs, const string &path, FileOpenFlags flags,
+	                    std::shared_ptr<::xnvme::fs::File> file);
+	~XnvmeUsfsFileHandle() override;
 	void Close() override;
 
 	std::shared_ptr<::xnvme::fs::File> file;
@@ -33,9 +34,9 @@ public:
 	bool behind = false;
 };
 
-//! Serves "xnvme-fs://<pool>/<name>": metadata through the socket of the pool's server, data straight to the pool's
+//! Serves "xnvme-usfs://<pool>/<name>": metadata through the socket of the pool's server, data straight to the pool's
 //! members.
-class XnvmeFsFileSystem : public FileSystem {
+class XnvmeUsfsFileSystem : public FileSystem {
 public:
 	unique_ptr<FileHandle> OpenFile(const string &path, FileOpenFlags flags,
 	                                optional_ptr<FileOpener> opener = nullptr) override;
@@ -71,7 +72,7 @@ public:
 	vector<OpenFileInfo> Glob(const string &path, FileOpener *opener = nullptr) override;
 
 	bool CanHandleFile(const string &fpath) override;
-	//! The base class folds "xnvme-fs://" into "xnvme-fs:/", which no file system claims.
+	//! The base class folds "xnvme-usfs://" into "xnvme-usfs:/", which no file system claims.
 	string CanonicalizePath(const string &path, optional_ptr<FileOpener> opener = nullptr) override {
 		return path;
 	}
@@ -79,14 +80,14 @@ public:
 		return "/";
 	}
 	string GetName() const override {
-		return "XnvmeFsFileSystem";
+		return "XnvmeUsfsFileSystem";
 	}
 
 private:
-	struct xnvme_fs_stat StatPath(const string &path, optional_ptr<FileOpener> opener);
+	struct xnvme_usfs_stat StatPath(const string &path, optional_ptr<FileOpener> opener);
 };
 
 void RegisterPoolFunctions(ExtensionLoader &loader);
 
-} // namespace xnvme_fs
+} // namespace xnvme_usfs
 } // namespace duckdb
